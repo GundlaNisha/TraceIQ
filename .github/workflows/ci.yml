@@ -65,6 +65,21 @@ jobs:
       - name: Run Ruff syntax & critical error checks
         run: uv run ruff check --select E9,F63,F7,F82 .
 
+      - name: Run MCP lint checks
+        run: >-
+          uv run ruff check app/main.py app/core/config.py app/mcp tests/mcp
+          app/modules/repository/services/mcp_service.py
+          app/modules/requirement/services/mcp_service.py
+          app/modules/traceability/services/mcp_service.py
+          app/modules/workspace/services/mcp_service.py
+          app/modules/review/services/mcp_service.py
+          app/modules/agent/services/mcp_service.py
+          app/modules/jira/services/mcp_service.py
+          app/modules/mcp
+          app/modules/requirement/services/req_service.py
+          app/mcp/stdio.py
+          app/core/config.py
+
       - name: Run Pytest test suite
         env:
           ENVIRONMENT: test

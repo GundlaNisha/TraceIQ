@@ -33,6 +33,7 @@ import app.modules.impact.models.impact  # noqa: F401
 import app.modules.workspace.models.workspace  # noqa: F401
 import app.modules.jira.models.jira_integration  # noqa: F401
 import app.modules.agent.models.agent_models  # noqa: F401
+import app.modules.mcp.models.oauth  # noqa: F401
 
 target_metadata = Base.metadata
 

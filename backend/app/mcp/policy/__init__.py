@@ -1,0 +1,1 @@
+"""MCP authorization policy."""

@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     clerk_secret_key: str = ""
     clerk_publishable_key: str = ""
     clerk_jwks_url: str = ""
+    clerk_jwt_issuer: str = ""
     clerk_webhook_secret: str = ""
 
     # GitHub App
@@ -75,6 +76,15 @@ class Settings(BaseSettings):
     jira_oauth_redirect_uri: str = ""
     public_backend_url: str = ""
     credential_encryption_key: str = ""
+
+    # MCP OAuth resource server
+    mcp_server_enabled: bool = False
+    mcp_oauth_issuer: str = ""
+    mcp_oauth_jwks_url: str = ""
+    mcp_oauth_signing_key: str = ""
+    mcp_oauth_signing_key_id: str = ""
+    mcp_resource_url: str = ""
+    mcp_access_token_ttl_seconds: int = 900
 
     # Deployment
     frontend_url: str = ""
@@ -92,13 +102,7 @@ class Settings(BaseSettings):
 
     @property
     def is_celery_eager(self) -> bool:
-        """Determines if Celery executes in eager (in-process) mode or distributed worker queue mode.
-
-        Only local/development environments can use distributed Celery worker queues;
-        production strictly executes in-process directly.
-        """
-        if self.environment == "production":
-            return True
+        """Resolve eager execution from explicit settings or the USE_CELERY switch."""
         if self.celery_always_eager is not None:
             return self.celery_always_eager
         return not self.use_celery

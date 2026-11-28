@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import Depends, FastAPI, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from alembic.config import Config
@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.mcp.auth.routes import router as mcp_oauth_router
+from app.mcp.server import create_mcp_http_app, create_mcp_server
 from app.modules.auth.routes.auth import router as auth_router
 from app.modules.auth.routes.webhook import router as webhook_router
 from app.modules.dashboard.routes.dashboard import router as dashboard_router
@@ -36,6 +38,7 @@ from app.modules.workspace.routes.workspace import router as workspace_router
 logger = logging.getLogger(__name__)
 
 _START_TIME = time.time()
+mcp_server = create_mcp_server() if settings.mcp_server_enabled else None
 
 
 def _run_migrations() -> None:
@@ -53,8 +56,14 @@ from app.core.cache import cache
 async def lifespan(app: FastAPI):
     if settings.database_url:
         asyncio.create_task(asyncio.to_thread(_run_migrations))
-    yield
-    await cache.close()
+    try:
+        if mcp_server is None:
+            yield
+        else:
+            async with mcp_server.session_manager.run():
+                yield
+    finally:
+        await cache.close()
 
 
 app = FastAPI(title="TraceIQ API", version="1.0.0", lifespan=lifespan)
@@ -121,6 +130,22 @@ app.include_router(github_checks_router)
 app.include_router(workspace_router)
 app.include_router(jira_router)
 app.include_router(agent_router)
+app.include_router(mcp_oauth_router)
+
+
+@app.get("/.well-known/oauth-protected-resource")
+async def mcp_protected_resource_metadata() -> dict[str, Any]:
+    if not settings.mcp_server_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return {
+        "resource": settings.mcp_resource_url,
+        "authorization_servers": [settings.mcp_oauth_issuer],
+        "scopes_supported": ["read", "write", "admin", "external"],
+        "bearer_methods_supported": ["header"],
+    }
+
+if mcp_server is not None:
+    app.mount("/", create_mcp_http_app(mcp_server))
 
 
 @app.get("/", summary="TraceIQ Root API Index", tags=["general"])

@@ -493,3 +493,346 @@ Retrieves end-to-end traceability matrix mapping product requirements &rarr; bla
   ]
 }
 ```
+
+---
+
+## 9. Model Context Protocol (MCP) & OAuth 2.1 Specification
+
+TraceIQ provides a first-class Model Context Protocol (MCP) server that enables external AI coding agents (Antigravity CLI `agy`, Claude Desktop, Cursor, Cline, Windsurf) to securely inspect and orchestrate TraceIQ workspace assets over Streamable HTTP and stdio transports.
+
+All MCP interactions are governed by OAuth 2.1, RFC 9728 (OAuth Protected Resource Metadata), RFC 8414 (OAuth Authorization Server Metadata), RFC 7591 (Dynamic Client Registration), RFC 7636 (PKCE with S256), and cryptographic RS256 JWT validation.
+
+### 9.1 Protocol Architecture & Handshake Flow
+
+```
+Agent Client (e.g., agy)             TraceIQ Backend                    TraceIQ Web Frontend
+       │                                   │                                     │
+       │─── 1. GET /.well-known/oauth ────▶│                                     │
+       │    -protected-resource metadata   │                                     │
+       │◀── Protected Resource JSON ───────│                                     │
+       │                                   │                                     │
+       │─── 2. GET /.well-known/oauth ────▶│                                     │
+       │    -authorization-server          │                                     │
+       │◀── Auth Server Metadata JSON ─────│                                     │
+       │                                   │                                     │
+       │─── 3. POST /register (DCR) ──────▶│                                     │
+       │    RFC 7591 dynamic client        │                                     │
+       │◀── 201 { client_id, ... } ────────│                                     │
+       │                                   │                                     │
+       │─── 4. GET /authorize (PKCE S256) ─▶│                                     │
+       │                                   │─── Redirect to /mcp/authorize ─────▶│
+       │                                   │    Consent Screen                   │
+       │                                   │                                     │
+       │                                   │◀── POST /oauth/authorize/complete ──│
+       │                                   │    User approves workspace/scopes   │
+       │◀── Redirect with ?code=&state= ───│                                     │
+       │                                   │                                     │
+       │─── 5. POST /token ───────────────▶│                                     │
+       │    exchange code + verifier       │                                     │
+       │◀── 200 { access_token (RS256) } ──│                                     │
+       │                                   │                                     │
+       │─── 6. POST /mcp (JSON-RPC) ──────▶│                                     │
+       │    Authorization: Bearer <token>  │ (Streamable HTTP / SSE transport)   │
+       │◀── 200 JSON-RPC Response / SSE ───│                                     │
+```
+
+---
+
+### 9.2 OAuth Discovery & Metadata Endpoints
+
+#### `GET /.well-known/oauth-protected-resource` (RFC 9728)
+Returns metadata describing the protected MCP resource.
+* **Response `200 OK`**:
+```json
+{
+  "resource": "https://api.traceiq.dev",
+  "authorization_servers": ["https://api.traceiq.dev"],
+  "scopes_supported": ["read", "write", "admin", "external"],
+  "bearer_methods_supported": ["header"],
+  "resource_documentation": "https://docs.traceiq.dev/mcp"
+}
+```
+
+#### `GET /.well-known/oauth-authorization-server` (RFC 8414)
+Returns metadata describing TraceIQ's integrated OAuth 2.1 authorization server.
+* **Response `200 OK`**:
+```json
+{
+  "issuer": "https://api.traceiq.dev",
+  "authorization_endpoint": "https://api.traceiq.dev/authorize",
+  "token_endpoint": "https://api.traceiq.dev/token",
+  "registration_endpoint": "https://api.traceiq.dev/register",
+  "revocation_endpoint": "https://api.traceiq.dev/revoke",
+  "jwks_uri": "https://api.traceiq.dev/.well-known/jwks.json",
+  "response_types_supported": ["code"],
+  "grant_types_supported": ["authorization_code", "refresh_token"],
+  "code_challenge_methods_supported": ["S256"],
+  "token_endpoint_auth_methods_supported": ["client_secret_post", "none"],
+  "scopes_supported": ["read", "write", "admin", "external"]
+}
+```
+
+#### `GET /.well-known/jwks.json`
+Returns active RS256 public keys formatted as a JSON Web Key Set (JWKS) for asynchronous token verification.
+* **Response `200 OK`**:
+```json
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "traceiq-mcp-key-1",
+      "use": "sig",
+      "alg": "RS256",
+      "n": "u1w8e...",
+      "e": "AQAB"
+    }
+  ]
+}
+```
+
+---
+
+### 9.3 Dynamic Client Registration & PKCE Token Exchange
+
+#### `POST /register` (RFC 7591)
+Enables agent clients to register themselves dynamically.
+* **Request Body**:
+```json
+{
+  "client_name": "Antigravity CLI Agent",
+  "redirect_uris": ["http://localhost:33418/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+* **Response `201 Created`**:
+```json
+{
+  "client_id": "mcp_client_a8f9c1e2d3b4a5",
+  "client_name": "Antigravity CLI Agent",
+  "redirect_uris": ["http://localhost:33418/callback"],
+  "token_endpoint_auth_method": "none",
+  "client_id_issued_at": 1795896000
+}
+```
+
+#### `GET /authorize`
+Initiates authorization code flow with PKCE (`S256`).
+* **Query Parameters**:
+  - `response_type=code`
+  - `client_id`: Registered client ID
+  - `redirect_uri`: Validated redirect URI matching registration
+  - `scope`: Requested scopes (e.g. `read write external`)
+  - `state`: Client state parameter for CSRF mitigation
+  - `code_challenge`: SHA-256 hash of random verifier (Base64URL encoded)
+  - `code_challenge_method=S256`
+* **Behavior**: Redirects user's browser to frontend `/mcp/authorize?request_id=<uuid>`.
+
+#### `GET /oauth/authorize/requests/{request_id}`
+Internal frontend endpoint to inspect pending authorization details.
+* **Headers**: `Authorization: Bearer <clerk_jwt>`
+* **Response `200 OK`**:
+```json
+{
+  "request_id": "req_01936c92-1234-7000-8000-000000000001",
+  "client_id": "mcp_client_a8f9c1e2d3b4a5",
+  "client_name": "Antigravity CLI Agent",
+  "scopes": ["read", "write", "external"],
+  "redirect_uri": "http://localhost:33418/callback",
+  "workspaces": [
+    {
+      "id": "d55ec610-3425-41a5-b393-349ef8768a6a",
+      "name": "Core Platform",
+      "role": "Owner"
+    }
+  ]
+}
+```
+
+#### `POST /oauth/authorize/complete`
+Completes or rejects user consent.
+* **Headers**: `Authorization: Bearer <clerk_jwt>`
+* **Request Body**:
+```json
+{
+  "request_id": "req_01936c92-1234-7000-8000-000000000001",
+  "decision": "approve",
+  "workspace_id": "d55ec610-3425-41a5-b393-349ef8768a6a",
+  "approved_scopes": ["read", "write", "external"]
+}
+```
+* **Response `200 OK`**:
+```json
+{
+  "redirect_to": "http://localhost:33418/callback?code=code_e1f2a3b4c5d6&state=xyz123"
+}
+```
+
+#### `POST /token`
+Exchanges authorization code or refresh token for access tokens.
+* **Authorization Code Grant**:
+  - `grant_type=authorization_code`
+  - `client_id=mcp_client_a8f9c1e2d3b4a5`
+  - `code=code_e1f2a3b4c5d6`
+  - `redirect_uri=http://localhost:33418/callback`
+  - `code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk`
+* **Response `200 OK`**:
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InRyYWNlaXEtbWNwLWtleS0xIn0...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "rt_8a7b6c5d4e3f2a1b",
+  "scope": "read write external"
+}
+```
+
+#### `POST /revoke` (RFC 7009)
+Revokes an active access token or refresh token.
+* **Body Form Data**: `token=<token_value>&client_id=<client_id>`
+* **Response `200 OK`**: `{ "status": "revoked" }`
+
+---
+
+### 9.4 Streamable HTTP MCP Transport
+
+#### `POST /mcp`
+Streamable HTTP JSON-RPC 2.0 endpoint implementing Model Context Protocol session lifecycle.
+* **Headers**:
+  - `Authorization: Bearer <mcp_access_token>`
+  - `Content-Type: application/json`
+  - `Accept: application/json, text/event-stream`
+* **Sample JSON-RPC Tool Request**:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "list_workspace_repositories",
+    "arguments": {
+      "workspace_id": "d55ec610-3425-41a5-b393-349ef8768a6a"
+    }
+  }
+}
+```
+* **Sample JSON-RPC Tool Response**:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"items\": [{\"id\": \"repo_1\", \"name\": \"traceiq-core\", \"default_branch\": \"main\", \"sync_status\": \"completed\"}], \"limit\": 50, \"offset\": 0}"
+      }
+    ],
+    "isError": false
+  }
+}
+```
+
+---
+
+### 9.5 Two-Step Human Approval Protocol for Sensitive Tools
+
+To prevent unauthorized agent side-effects, mutating operations (such as member removal, requirement deletion, Jira issue transitions, or PR review comments) enforce a two-step cryptographic approval challenge mediated by Redis.
+
+#### Step 1: Tool Call Triggers Challenge
+When an agent calls a gated tool without a pre-approved token, the tool interceptor suspends execution and responds with `approval_required`:
+```json
+{
+  "status": "approval_required",
+  "approval_id": "appr_7c8d9e0f1a2b3c4d",
+  "tool_name": "delete_requirement",
+  "risk_tier": "destructive",
+  "workspace_id": "d55ec610-3425-41a5-b393-349ef8768a6a",
+  "message": "Human approval required for action 'delete_requirement'. Please call decide_agent_approval to proceed.",
+  "expires_at": "2026-11-28T20:15:00Z"
+}
+```
+
+#### Step 2: Human Decision Submission
+The user or supervising orchestrator decides via the `decide_agent_approval` tool:
+```json
+{
+  "workspace_id": "d55ec610-3425-41a5-b393-349ef8768a6a",
+  "approval_id": "appr_7c8d9e0f1a2b3c4d",
+  "decision": "approve"
+}
+```
+*Response*:
+```json
+{
+  "approval_id": "appr_7c8d9e0f1a2b3c4d",
+  "status": "approved",
+  "decided_by": "usr_94a2b1c",
+  "message": "Approval granted. You may now retry the original tool call with approval_id='appr_7c8d9e0f1a2b3c4d'."
+}
+```
+
+#### Step 3: Execution Re-attempt
+The agent retries the call with `approval_id: "appr_7c8d9e0f1a2b3c4d"`. The server consumes the token from Redis idempotently and executes the action.
+
+---
+
+### 9.6 Long-Running Asynchronous Operations
+
+Long-running jobs (e.g., Tree-sitter AST reindexing, Gemini vector embedding, blast radius graph computation) return `202 Accepted` status with a trackable `job_id`:
+```json
+{
+  "status": "pending",
+  "job_id": "job_c0a80124_reindex_882",
+  "message": "Repository indexing scheduled. Poll get_workspace_job_status with this job_id for completion."
+}
+```
+Agents check status via `get_workspace_job_status`:
+```json
+{
+  "job_id": "job_c0a80124_reindex_882",
+  "status": "completed",
+  "progress": 100,
+  "result": {
+    "symbols_indexed": 4820,
+    "duration_ms": 1420
+  }
+}
+```
+
+---
+
+### 9.7 Governed MCP Tool Catalog (28 Domain Tools)
+
+| Tool Name | Scope | Tier | Description | Key Arguments |
+|:---|:---:|:---:|:---|:---|
+| `list_workspace_repositories` | `read` | Read | List all indexed code repositories in the workspace | `workspace_id`, `limit`, `offset` |
+| `sync_workspace_repository` | `write` | Write | Trigger incremental delta sync for a repository | `workspace_id`, `repository_id` |
+| `reindex_workspace_repository` | `admin` | Gated | Wipe and rebuild AST symbol graph and vector embeddings | `workspace_id`, `repository_id` |
+| `list_workspace_requirements` | `read` | Read | List product requirement specs and acceptance criteria | `workspace_id`, `limit`, `offset` |
+| `create_requirement` | `write` | Write | Author a new requirement specification | `workspace_id`, `title`, `text`, `repository_id` |
+| `update_requirement` | `write` | Write | Update specification text, generating a new version snapshot | `workspace_id`, `requirement_id`, `title`, `text` |
+| `delete_requirement` | `admin` | Gated | Delete a requirement specification | `workspace_id`, `requirement_id` |
+| `list_workspace_traceability` | `read` | Read | Fetch live continuous traceability matrix and drift scores | `workspace_id`, `repository_id` |
+| `trigger_impact_analysis` | `write` | Write | Launch 2-hop blast radius call graph analysis job | `workspace_id`, `requirement_id`, `repository_id` |
+| `get_impact_analysis_status` | `read` | Read | Fetch status and results of blast radius calculation | `workspace_id`, `analysis_id` |
+| `delete_impact_analysis` | `admin` | Gated | Delete a stored impact analysis record | `workspace_id`, `analysis_id` |
+| `search_jira_issues` | `external` | Read | Execute JQL search against linked Jira Cloud instance | `workspace_id`, `jql`, `limit` |
+| `import_jira_issue` | `external` | Write | Import a Jira ticket as a versioned requirement | `workspace_id`, `jira_issue_key`, `repository_id` |
+| `sync_jira_requirement` | `external` | Write | Re-sync requirement description with latest Jira upstream state | `workspace_id`, `requirement_id` |
+| `transition_jira_issue` | `external` | Gated | Move Jira issue lifecycle state (e.g., In Progress &rarr; Done) | `workspace_id`, `issue_key`, `transition_id`, `comment` |
+| `post_jira_comment` | `external` | Write | Post markdown/ADF comment to a linked Jira issue | `workspace_id`, `issue_key`, `comment` |
+| `list_workspace_pr_reviews` | `read` | Read | Fetch automated PR reviews and compliance findings | `workspace_id`, `repository_id`, `limit` |
+| `trigger_pr_review` | `write` | Write | Launch AI-powered PR review against repository diff | `workspace_id`, `repository_id`, `pr_number` |
+| `post_pr_review_comment_to_github` | `external` | Gated | Publish review summary directly to GitHub Pull Request | `workspace_id`, `review_id` |
+| `list_workspace_members` | `read` | Read | List users and roles assigned to the workspace | `workspace_id`, `limit`, `offset` |
+| `invite_workspace_member` | `admin` | Gated | Generate an expiring workspace invitation token | `workspace_id`, `email`, `role` |
+| `update_workspace_member_role` | `admin` | Gated | Change member authorization role (`Admin`, `Member`, `Viewer`) | `workspace_id`, `target_user_id`, `role` |
+| `remove_workspace_member` | `admin` | Gated | Revoke member access from the workspace | `workspace_id`, `target_user_id` |
+| `list_agent_sessions` | `read` | Read | List active MCP agent sessions and audit log entries | `workspace_id`, `limit` |
+| `create_agent_session` | `write` | Write | Initialize a stateful agent session ledger | `workspace_id`, `session_name` |
+| `send_agent_message` | `write` | Write | Record message or scratchpad observation in session history | `workspace_id`, `session_id`, `content` |
+| `decide_agent_approval` | `admin` | Gated | Approve or reject a pending two-step approval challenge | `workspace_id`, `approval_id`, `decision` |
+| `get_workspace_job_status` | `read` | Read | Poll status and progress of asynchronous background Celery jobs | `workspace_id`, `job_id` |
+

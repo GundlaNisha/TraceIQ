@@ -37,7 +37,7 @@ Before launching, ensure you have the following variables prepared:
 
 | Environment Variable | Description | Example / Default |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | PostgreSQL connection string with `pgvector` | `postgresql+psycopg://user:pass@host/db?sslmode=require` |
+| `DATABASE_URL` | PostgreSQL connection string with `pgvector` | `postgresql+asyncpg://user:pass@host/db?ssl=require` |
 | `REDIS_URL` | Redis broker & cache endpoint | `redis://redis:6379/0` (local) or Upstash/ElastiCache |
 | `OPENAI_API_KEY` | OpenCode Zen or OpenAI API Key | `sk-...` |
 | `OPENAI_API_BASE` | LLM Gateway URL | `https://opencode.ai/zen/v1` |
@@ -48,10 +48,19 @@ Before launching, ensure you have the following variables prepared:
 | `CLERK_PUBLISHABLE_KEY` | Clerk Frontend Auth Key | `pk_test_...` or `pk_live_...` |
 | `CLERK_SECRET_KEY` | Clerk Backend Secret | `sk_test_...` or `sk_live_...` |
 | `CLERK_JWKS_URL` | Clerk JWKS public key endpoint | `https://<app>.clerk.accounts.dev/.well-known/jwks.json` |
+| `CLERK_JWT_ISSUER` | Clerk JWT Issuer URL | `https://<app>.clerk.accounts.dev` |
 | `GITHUB_APP_ID` | GitHub App ID | `4560621` |
 | `GITHUB_PRIVATE_KEY` | GitHub App RSA Private Key | `MIIEpAIBAAKCAQ...` |
 | `GITHUB_WEBHOOK_SECRET` | GitHub App Webhook HMAC Secret | `your_secret_hex` |
+| `CREDENTIAL_ENCRYPTION_KEY` | 32-byte Base64 key for encrypting Jira secrets | `openssl rand -base64 32` |
+| `MCP_SERVER_ENABLED` | Enable Model Context Protocol server | `true` (default: `false`) |
+| `MCP_OAUTH_ISSUER` | Public OAuth Issuer URL for MCP discovery | `https://api.traceiq.ai` |
+| `MCP_RESOURCE_URL` | Public MCP streamable HTTP endpoint | `https://api.traceiq.ai/mcp` |
+| `MCP_OAUTH_SIGNING_KEY` | RSA Private Key PEM for issuing MCP tokens | `openssl genrsa 2048` PEM |
+| `MCP_OAUTH_SIGNING_KEY_ID` | Key identifier for public JWKS rotation | `traceiq-prod-1` |
+| `MCP_ACCESS_TOKEN_TTL_SECONDS`| Lifetime of issued MCP access tokens | `900` (15 min) |
 | `FRONTEND_URL` | Public application URL | `https://traceiq.ai` |
+| `ALLOWED_ORIGINS` | Permitted CORS origins (comma-separated) | `https://traceiq.ai` |
 
 ---
 
@@ -168,6 +177,61 @@ TraceIQ exposes deep health check probes:
 - **Lightweight Liveness Probe**: `GET /api/v1/health/liveness` ➡️ `{"status": "alive"}`
 - **SEO XML Sitemap**: `GET /sitemap.xml`
 - **Robots Directives**: `GET /robots.txt`
+
+---
+
+## 🔌 Model Context Protocol (MCP) Server Setup & Agent Connectivity
+
+TraceIQ includes a production-ready Model Context Protocol (MCP) server that enables external AI agents (such as Antigravity CLI `agy`, Claude Desktop, or Cursor) to securely interact with repositories, requirements, and blast radius analysis.
+
+### 1. Generate MCP OAuth Signing Key
+```bash
+# Generate 2048-bit RSA private key in PEM format
+openssl genrsa -out mcp_private_key.pem 2048
+
+# Format as single-line string with escaped newlines for .env.production
+awk '{printf "%s\\n", $0}' mcp_private_key.pem
+```
+
+### 2. Nginx Reverse Proxy Streaming Configuration
+In `nginx/conf.d/app.conf`, ensure the `/mcp` location block disables buffering to support long-lived Server-Sent Events (SSE) and streamable HTTP transports:
+
+```nginx
+location = /mcp {
+    proxy_pass http://backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+
+# OAuth Discovery and Token Exchange Endpoints
+location ^~ /.well-known/ {
+    proxy_pass http://backend_upstream;
+}
+location ^~ /oauth/ {
+    proxy_pass http://backend_upstream;
+}
+location ~ ^/(authorize|token|register|revoke)$ {
+    proxy_pass http://backend_upstream;
+}
+```
+
+### 3. Connecting External Coding Agents
+To connect Antigravity CLI (`agy`) or Claude Desktop to your production TraceIQ instance:
+
+```bash
+# Antigravity CLI configuration
+agy mcp add --env MCP_SERVER_ENABLED=true traceiq-prod \
+  uv run --directory /opt/traceiq/backend traceiq-mcp \
+  --endpoint https://api.traceiq.ai/mcp \
+  --credentials-file ~/.config/traceiq/prod-credentials.json
+```
 
 ---
 

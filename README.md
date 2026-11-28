@@ -233,6 +233,14 @@ graph TD
 * **Problem**: Large diffs across multi-file pull requests require substantial token context and fast evaluation to maintain developer flow without incurring high latency or API costs.
 * **Solution**: Shifted the primary default LLM to Google Gemini `gemini-3.5-flash-lite` with LiteLLM adapter. This delivers sub-second structured schema responses via `instructor` validation with high reasoning fidelity for multi-file AST diff chunk evaluations, while supporting `gemini-3.6-flash` and OpenAI-compatible providers on demand.
 
+### 6. Governed Autonomous Agent Integration via Custom Model Context Protocol (MCP) Server
+* **Problem**: Connecting third-party AI coding agents (Antigravity, Cursor, Claude Desktop, Claude Code) directly to repository and AST intelligence creates significant security risks: accidental requirement deletion, untracked GitHub/Jira comments, cross-tenant data leaks, and token hijacking.
+* **Solution**:
+  - Built a custom RFC-compliant Model Context Protocol (MCP) server supporting low-latency local `stdio` (`traceiq-mcp`) and hosted Streamable HTTP (`/mcp`).
+  - Implemented a dedicated OAuth 2.1 + PKCE (`S256`) authorization server with PostgreSQL persistence (`mcp_oauth_clients`, `mcp_authorization_codes`, `mcp_access_grants`, `mcp_refresh_grants`), Fernet secret encryption (`enc:v1:`), and SHA-256 token hashing.
+  - Enforced an atomic Two-Step Redis Approval Gate: all destructive actions, external Jira/GitHub mutations, and workspace membership changes issue a 300-second cryptographic challenge requiring human confirmation before execution.
+  - Re-evaluates PostgreSQL workspace membership and role hierarchy (`viewer`, `member`, `admin`, `owner`) on every single tool call via strict `ActorContext`.
+
 ---
 
 ## 🛠️ Technology Stack Breakdown
@@ -542,6 +550,125 @@ Interactive OpenAPI Swagger UI is available at **`http://localhost:8000/docs`**.
 | `GET` | `/api/v1/pr-reviews` | `X-Workspace-Id` | List AI PR reviews with severity verdicts and attached requirement metadata |
 | `POST` | `/api/v1/pr-reviews/{id}/rerun` | `X-Workspace-Id` | Re-evaluate PR review against updated requirement rules |
 | `GET` | `/api/v1/traceability` | `X-Workspace-Id` | Retrieve end-to-end traceability compliance matrix |
+
+---
+
+## 🔌 TraceIQ Custom MCP Server
+
+TraceIQ features an enterprise-grade **Model Context Protocol (MCP)** server providing autonomous AI coding agents (Antigravity CLI, Cursor, Claude Desktop, Claude Code) with structured, governed access to TraceIQ's AST code graphs, requirements, and blast radius intelligence.
+
+It supports both high-performance local **`stdio`** (`traceiq-mcp`) and hosted **Streamable HTTP** (`/mcp`, disabled by default behind `MCP_SERVER_ENABLED=false`).
+
+```
+┌────────────────────────────────────────────────────────┐
+│             AI Agent (Antigravity / Cursor)            │
+└──────────────────────────┬─────────────────────────────┘
+                           │ Stdio (JSON-RPC) or Streamable HTTP
+                           ▼
+┌────────────────────────────────────────────────────────┐
+│                  TraceIQ MCP Server                    │
+│  - RS256 JWT Verification                              │
+│  - ActorContext Enforcement (Tenant Scoping)           │
+│  - Workspace Role Hierarchy (Viewer, Member, Admin)    │
+└────────────┬─────────────────────────────┬─────────────┘
+             │                             │
+             ▼                             ▼
+┌──────────────────────────┐  ┌──────────────────────────┐
+│  Neon PostgreSQL (State) │  │    Redis (Security Gate) │
+│  - Repositories & AST    │  │  - Two-Step Approvals    │
+│  - Requirements & Jira   │  │  - Async Celery Status   │
+│  - OAuth Grants & Audit  │  │  - Distributed Locks     │
+└──────────────────────────┘  └──────────────────────────┘
+```
+
+### Core Architecture & Governance
+
+- **PostgreSQL OAuth Persistence**: Implements RFC 7591 Dynamic Client Registration, single-use authorization code exchange with PKCE (`S256`), and rotating refresh tokens stored in `mcp_oauth_clients`, `mcp_authorization_codes`, `mcp_access_grants`, and `mcp_refresh_grants`. Opaque codes/tokens are SHA-256 hashed and client secrets are Fernet-encrypted (`enc:v1:`).
+- **Interactive Consent UI (`/mcp/authorize`)**: Integrates with Clerk as the identity provider, presenting a web UI (`frontend/app/(protected)/mcp/authorize`) where users select their target workspace and explicitly review/approve requested scopes (`read`, `write`, `admin`, `external`).
+- **Two-Step Redis Approval Gate**: Destructive actions (`delete_requirement`, `delete_impact_analysis`), external mutations (`post_jira_comment`, `transition_jira_issue`, `post_pr_review_comment_to_github`), and workspace membership changes generate a short-lived (300s) cryptographic challenge token in Redis requiring human-in-the-loop confirmation before execution.
+- **Asynchronous Celery Polling**: Heavy operations (code syncing, AST indexing, blast radius traversal) dispatch to Celery background workers and return an immediate job ID. Agents monitor progress via `get_workspace_job_status` without blocking connections.
+
+### Governed Tool Catalog (28 Tools)
+
+| Domain | Tool Name | Scope | Role | Description |
+| :--- | :--- | :---: | :---: | :--- |
+| **Repositories** | `list_workspace_repositories` | `read` | Viewer+ | List connected repositories and sync status in the active workspace. |
+| | `sync_workspace_repository` | `write` | Member+ | Trigger asynchronous repository sync and snapshot creation via Celery. |
+| | `reindex_workspace_repository` | `write` | Member+ | Queue AST code graph reindexing for a repository snapshot. |
+| **Requirements** | `list_workspace_requirements` | `read` | Viewer+ | Query specifications with version numbers, Jira keys, and repo links. |
+| | `create_requirement` | `write` | Member+ | Create a new project requirement linked to a target repository. |
+| | `update_requirement` | `write` | Member+ | Update title/description, automatically creating a new `RequirementVersion`. |
+| | `delete_requirement` | `admin` | Admin+ | **[Approval Gated]** Permanently delete a requirement and dependent analyses. |
+| **Impact Analysis** | `list_workspace_traceability` | `read` | Viewer+ | Retrieve end-to-end requirement-to-code traceability records. |
+| | `trigger_impact_analysis` | `write` | Member+ | Dispatch autonomous 2-hop AST blast radius calculation. |
+| | `get_impact_analysis_status` | `read` | Viewer+ | Poll blast radius progress, impacted file counts, and risk levels. |
+| | `delete_impact_analysis` | `admin` | Admin+ | **[Approval Gated]** Delete obsolete impact analysis records. |
+| **Jira Integration** | `search_jira_issues` | `read` | Viewer+ | Search upstream Jira Cloud tickets via JQL. |
+| | `import_jira_issue` | `write` | Member+ | Import and convert an upstream Jira ticket into a TraceIQ requirement. |
+| | `sync_jira_requirement` | `write` | Member+ | Resync requirement text from upstream Jira mutations. |
+| | `transition_jira_issue` | `external` | Member+ | **[Approval Gated]** Advance Jira ticket workflow status. |
+| | `post_jira_comment` | `external` | Member+ | **[Approval Gated]** Post ADF-formatted blast radius summaries to Jira. |
+| **PR Reviews** | `list_workspace_pr_reviews` | `read` | Viewer+ | List automated PR reviews with attached requirement metadata. |
+| | `trigger_pr_review` | `write` | Member+ | Dispatch autonomous AI PR review comparing diffs against requirements. |
+| | `post_pr_review_comment_to_github` | `external` | Member+ | **[Approval Gated]** Publish review findings to the GitHub PR timeline. |
+| **Governance** | `list_workspace_members` | `admin` | Admin+ | List all workspace collaborators and assigned access roles. |
+| | `invite_workspace_member` | `admin` | Admin+ | **[Approval Gated]** Generate tokenized 7-day workspace invite links. |
+| | `update_workspace_member_role` | `admin` | Admin+ | **[Approval Gated]** Modify collaborator role (`viewer`, `member`, `admin`). |
+| | `remove_workspace_member` | `admin` | Admin+ | **[Approval Gated]** Remove a member from the workspace. |
+| **Agent Sessions** | `list_agent_sessions` | `read` | Viewer+ | List multi-agent reasoning sessions and progress states. |
+| | `create_agent_session` | `write` | Member+ | Scaffold an autonomous LangGraph coding session. |
+| | `send_agent_message` | `write` | Member+ | Deliver user prompts or tool feedback into an active agent thread. |
+| | `decide_agent_approval` | `write` | Member+ | Approve or reject a paused Human-in-the-Loop checkpoint. |
+| **Job Monitoring** | `get_workspace_job_status` | `read` | Viewer+ | Unified polling tool for Analysis, Review, and Celery worker jobs. |
+
+### Client Setup Examples
+
+#### 1. Antigravity CLI (`agy`)
+Configure the server in one command using the Antigravity CLI:
+```bash
+agy mcp add --env MCP_SERVER_ENABLED=true traceiq uv run --directory /path/to/TraceIQ/backend traceiq-mcp
+```
+
+#### 2. Cursor / Claude Desktop / Claude Code (`stdio`)
+Add to `~/.cursor/mcp.json` or `claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "traceiq": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "/path/to/TraceIQ/backend",
+        "traceiq-mcp"
+      ],
+      "env": {
+        "MCP_SERVER_ENABLED": "true"
+      }
+    }
+  }
+}
+```
+Log in via CLI:
+```bash
+cd backend
+uv run traceiq-mcp login
+uv run traceiq-mcp status
+```
+
+#### 3. Hosted Streamable HTTP (`MCP Inspector` / Remote Clients)
+Point your client at `https://api.yourdomain.com/mcp` (or test visually):
+```bash
+cd backend
+npx @modelcontextprotocol/inspector uv run python -m app.mcp.stdio
+```
+
+#### 4. Live Automated Verification Suite
+Run the full 15-step operational verification suite:
+```bash
+cd backend
+MCP_SERVER_ENABLED=true uv run python scripts/verify_mcp.py
+```
 
 ---
 

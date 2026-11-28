@@ -65,3 +65,78 @@ For the lazy-upsert to carry the real email/name (rather than placeholders), the
   }
   ```
 - Even without these claims, the app still works: the row gets a placeholder (`<user_id>@clerk.placeholder`) on first sight and is upgraded the next time the webhook fires. Configuring the template just removes that brief window of placeholder data.
+
+## MCP server
+
+The hosted Streamable HTTP endpoint is disabled by default (`MCP_SERVER_ENABLED=false`). It is exposed at `/mcp` only when `MCP_SERVER_ENABLED=true` and MCP OAuth, Clerk, signing-key, resource URL, and consent UI settings are configured. Set `MCP_OAUTH_ISSUER` to the public backend origin and `MCP_RESOURCE_URL` to `<MCP_OAUTH_ISSUER>/mcp`.
+
+Configure `MCP_OAUTH_ISSUER`, `MCP_RESOURCE_URL`, `MCP_OAUTH_SIGNING_KEY`, `MCP_OAUTH_SIGNING_KEY_ID`, `CLERK_JWKS_URL`, `CLERK_JWT_ISSUER`, `FRONTEND_URL`, and `CREDENTIAL_ENCRYPTION_KEY` before enabling hosted MCP. `MCP_OAUTH_JWKS_URL` defaults to `<MCP_OAUTH_ISSUER>/.well-known/jwks.json`.
+
+### Persistence & Authentication
+
+- **PostgreSQL-backed OAuth persistence** (`mcp_oauth_clients`, `mcp_authorization_codes`, `mcp_access_grants`, `mcp_refresh_grants`): opaque codes/tokens are stored hashed with SHA-256 and confidential client secrets are Fernet-encrypted (`enc:v1:`). Authorization codes are single-use (`consume_authorization_code`) and refresh tokens rotate atomically (`rotate_refresh_grant`) with paired access-token revocation.
+- **Local stdio lifecycle** (`traceiq-mcp` / `python -m app.mcp.stdio`): `traceiq-mcp login` opens loopback PKCE (`S256`) login, persists versioned credentials (`0600` file or OS keyring), automatically refreshes expiring access tokens in the background while serving, and revokes grants remotely on `traceiq-mcp logout`. Automation can also set `TRACEIQ_MCP_TOKEN` or `TRACEIQ_MCP_TOKEN_FILE`. Logs go to stderr; stdout is reserved strictly for MCP JSON-RPC.
+
+### MCP Tool Catalog (28 Tools)
+
+Every tool validates `ActorContext(user_id, workspace_id, scopes)`, revalidates live PostgreSQL `WorkspaceMember` roles, and enforces narrow scopes:
+
+- **Repositories**: `list_workspace_repositories` (`read`), `sync_workspace_repository` (`write`), `reindex_workspace_repository` (`write`)
+- **Requirements**: `list_workspace_requirements` (`read`), `create_requirement` (`write`), `update_requirement` (`write`), `delete_requirement` (`admin` + approval gate)
+- **Impact & Traceability**: `list_workspace_traceability` (`read`), `trigger_impact_analysis` (`write`), `get_impact_analysis_status` (`read`), `delete_impact_analysis` (`admin` + approval gate)
+- **Jira Integration**: `search_jira_issues` (`read`), `import_jira_issue` (`write`), `sync_jira_requirement` (`write`), `transition_jira_issue` (`external` + approval gate), `post_jira_comment` (`external` + approval gate)
+- **PR Reviews & GitHub**: `list_workspace_pr_reviews` (`read`), `trigger_pr_review` (`write`), `post_pr_review_comment_to_github` (`external` + approval gate)
+- **Workspace Governance**: `list_workspace_members` (`admin`), `invite_workspace_member` (`admin` + approval gate), `update_workspace_member_role` (`admin` + approval gate), `remove_workspace_member` (`admin` + approval gate)
+- **Agent Sessions**: `list_agent_sessions` (`read`), `create_agent_session` (`write`), `send_agent_message` (`write`), `decide_agent_approval` (`write`)
+- **Async Jobs**: `get_workspace_job_status` (`read`)
+
+### Client Configuration Examples
+
+**Antigravity CLI (`agy`):**
+
+```bash
+agy mcp add --env MCP_SERVER_ENABLED=true traceiq uv run --directory /path/to/TraceIQ/backend traceiq-mcp
+```
+
+**Stdio (`Claude Code` / `Cursor` / `Codex` / `Claude Desktop`):**
+
+```json
+{
+  "mcpServers": {
+    "traceiq": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/TraceIQ/backend", "traceiq-mcp"],
+      "env": {
+        "MCP_SERVER_ENABLED": "true"
+      }
+    }
+  }
+}
+```
+
+Authenticate first with:
+
+```bash
+cd backend && uv run traceiq-mcp login
+uv run traceiq-mcp status
+```
+
+**Hosted HTTP (`MCP Inspector` / remote OAuth clients):**
+
+Point the client at `<MCP_OAUTH_ISSUER>/mcp` (`https://api.example.com/mcp`); RFC 9728 (`/.well-known/oauth-protected-resource`), RFC 8414 (`/.well-known/oauth-authorization-server`), `/register`, `/authorize`, `/token`, and `/revoke` advertise dynamic client registration and PKCE `S256` consent via TraceIQ (`/mcp/authorize`).
+
+### Automated Verification
+
+Run the full 15-step end-to-end verification suite against live PostgreSQL and Redis:
+
+```bash
+cd backend
+MCP_SERVER_ENABLED=true uv run python scripts/verify_mcp.py
+```
+
+To run the unit and integration test suite:
+
+```bash
+cd backend
+uv run pytest -q tests/mcp
+```

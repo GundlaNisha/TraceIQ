@@ -582,6 +582,10 @@ curl -s "$BACKEND/api/v1/search/code?q=auth%20guard" -H "Authorization: Bearer $
 
 # 6. Webhooks reachable from the public internet (Jira/GitHub require this)
 curl -s -o /dev/null -w "jira webhook route: %{http_code}\n" -X POST $BACKEND/api/v1/jira/webhook/test -H "Authorization: Bearer $JWT" -H "X-Workspace-Id: $WS"
+
+# 7. Model Context Protocol (MCP) verification (if MCP_SERVER_ENABLED=true)
+curl -s $BACKEND/.well-known/oauth-protected-resource | python3 -m json.tool
+curl -s $BACKEND/.well-known/oauth-authorization-server | python3 -m json.tool
 ```
 
 Functional checklist in the UI: connect a small repo → AST indexing job completes → create requirement → **Analyze Blast Radius** returns 2-hop graph → import a Jira issue (ADF renders as Markdown) → transition its status → open a test PR on GitHub → review comment appears (if GitHub App configured).
@@ -710,6 +714,14 @@ Verify $0 forecast in Cost Management 24h after teardown (usage attribution lags
 | `FRONTEND_URL` / `ALLOWED_ORIGINS` | yes | `https://<swa-host>` | `config.py:73-75`, parsed at `:111-127` |
 | `SNAPSHOT_DIR` | yes | `data/snapshots` (ephemeral on ACA — use R2 for persistence) | `config.py:78` |
 | `R2_*` | optional | Cloudflare R2 keys if tarball persistence needed | `config.py:29-32` |
+| `CREDENTIAL_ENCRYPTION_KEY` | optional (secret) | 32-byte Base64 key for encrypting Jira Cloud API tokens | `config.py:78` |
+| `MCP_SERVER_ENABLED` | optional | `false` (default) or `true` to enable Model Context Protocol | `config.py:81` |
+| `MCP_OAUTH_ISSUER` | optional | `https://<backend-fqdn>` | `config.py:82` |
+| `MCP_OAUTH_JWKS_URL` | optional | `https://<backend-fqdn>/.well-known/jwks.json` | `config.py:83` |
+| `MCP_RESOURCE_URL` | optional | `https://<backend-fqdn>/mcp` | `config.py:86` |
+| `MCP_OAUTH_SIGNING_KEY` | optional (secret) | RSA 2048-bit Private Key PEM string | `config.py:84` |
+| `MCP_OAUTH_SIGNING_KEY_ID` | optional | `traceiq-azure-1` | `config.py:85` |
+| `MCP_ACCESS_TOKEN_TTL_SECONDS` | optional | `900` | `config.py:87` |
 | `PORT` / `WEB_CONCURRENCY` | yes | `8000` / `1` | `backend/Dockerfile:28` |
 
 ### Frontend (GitHub Secrets **and** SWA Configuration)

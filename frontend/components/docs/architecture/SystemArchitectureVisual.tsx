@@ -2,33 +2,24 @@
 
 import React, { useState } from "react";
 import {
-  Monitor,
-  Server,
-  Database,
-  Lock,
-  Workflow,
-  Sparkles,
-  GitPullRequest,
-  Kanban,
-  CheckCircle2,
-  ArrowRight,
-  ExternalLink,
-  Cpu,
-  Layers,
-  ShieldCheck,
-  Zap,
-  Radio,
   FileCode2,
+  ShieldCheck,
+  CheckCircle2,
+  Layers,
+  ArrowRight,
+  Zap,
 } from "lucide-react";
 
-type ComponentType = "frontend" | "backend" | "database" | "security" | "messagebus" | "external";
-
-interface ArchNode {
+interface NodeDef {
   id: string;
-  type: ComponentType;
+  tier: number;
   label: string;
   sublabel: string;
   tag: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
   source: { path: string; line: number; label: string };
   description: string;
   sla: string;
@@ -36,25 +27,41 @@ interface ArchNode {
   outbound: string[];
 }
 
-const NODES: Record<string, ArchNode> = {
+interface ConnectionDef {
+  id: string;
+  from: string;
+  to: string;
+  path: string;
+  label?: string;
+}
+
+const NODES: Record<string, NodeDef> = {
   client: {
     id: "client",
-    type: "frontend",
-    label: "Next.js 16 Web UI",
+    tier: 1,
+    label: "Next.js Web UI",
     sublabel: "React 19 / Turbopack",
-    tag: "Port :3000",
+    tag: ":3000",
+    x: 30,
+    y: 70,
+    width: 170,
+    height: 72,
     source: { path: "frontend/app/layout.tsx", line: 1, label: "App Layout & ClerkProvider" },
     description: "App Router client with TanStack Query v5, Zustand workspace scoping, and real-time SSE subscriptions.",
     sla: "Sub-24ms First Paint • Client-Side Hydration",
-    inbound: ["User Browser", "GitHub OAuth Callback"],
+    inbound: ["Browser Users"],
     outbound: ["clerk_auth", "api_gateway"],
   },
   clerk_auth: {
     id: "clerk_auth",
-    type: "security",
+    tier: 1,
     label: "Clerk IAM",
     sublabel: "OAuth & JWKS Provider",
-    tag: "RS256 JWT",
+    tag: "RS256",
+    x: 30,
+    y: 200,
+    width: 170,
+    height: 72,
     source: { path: "backend/app/core/deps.py", line: 16, label: "JWKS Token Verifier" },
     description: "Multi-tenant identity provider issuing short-lived RS256 JWTs verified offline via public JWKS caching.",
     sla: "Cryptographic RS256 Verification • Zero DB Hit",
@@ -63,58 +70,78 @@ const NODES: Record<string, ArchNode> = {
   },
   api_gateway: {
     id: "api_gateway",
-    type: "backend",
+    tier: 2,
     label: "FastAPI Gateway",
     sublabel: "ASGI Server & Routers",
-    tag: "Port :8000",
+    tag: ":8000",
+    x: 260,
+    y: 70,
+    width: 180,
+    height: 72,
     source: { path: "backend/app/main.py", line: 47, label: "FastAPI App & Lifespan" },
     description: "High-throughput async Python 3.11 gateway enforcing X-Workspace-Id isolation and RBAC permissions.",
     sla: "1,200 req/sec • Sub-5ms Gateway Routing",
-    inbound: ["client", "clerk_auth", "github_platform", "jira_cloud"],
+    inbound: ["client", "clerk_auth", "github_platform"],
     outbound: ["domain_services", "redis_queue", "postgres_db"],
   },
   mcp_server: {
     id: "mcp_server",
-    type: "security",
+    tier: 2,
     label: "TraceIQ MCP Server",
     sublabel: "Stdio & Streamable HTTP",
-    tag: "RFC 9728 /mcp",
+    tag: "RFC 9728",
+    x: 260,
+    y: 190,
+    width: 180,
+    height: 72,
     source: { path: "backend/app/mcp/server.py", line: 1, label: "Model Context Protocol Server" },
     description: "Governed AI agent gateway with OAuth 2.1 PKCE, Two-Step Redis Approval Gate, and 28 domain tools.",
     sla: "300s Cryptographic Challenge • Tenant Scoping",
     inbound: ["Antigravity CLI (agy)", "Claude Desktop", "Cursor"],
     outbound: ["redis_queue", "domain_services", "postgres_db"],
   },
-  domain_services: {
-    id: "domain_services",
-    type: "backend",
-    label: "Domain Services",
-    sublabel: "AST Graph & RRF Search",
-    tag: "Tri-Signal RRF",
-    source: { path: "backend/app/modules/retrieval/services/semantic.py", line: 16, label: "Tri-Signal Hybrid Search (RRF)" },
-    description: "Core intelligence combining 2-hop blast radius call graphs, RRF hybrid retrieval, and CI correlation.",
-    sla: "Sub-15ms Code Search • 2-Hop Graph Traversal",
-    inbound: ["api_gateway", "mcp_server"],
-    outbound: ["postgres_db", "gemini_llm", "github_platform"],
-  },
   redis_queue: {
     id: "redis_queue",
-    type: "messagebus",
-    label: "Redis Broker & Cache",
-    sublabel: "Celery Queue & Distributed Locks",
-    tag: "Port :6379 TLS",
+    tier: 2,
+    label: "Redis Broker & Locks",
+    sublabel: "Celery Queue & Distributed Mutex",
+    tag: ":6379",
+    x: 260,
+    y: 310,
+    width: 180,
+    height: 72,
     source: { path: "backend/app/workers/celery_app.py", line: 20, label: "Celery Broker Init" },
     description: "Message broker for async task distribution, rotating OAuth single-flight locks, and 300s approval challenge gate.",
     sla: "Sub-1ms In-Memory Ops • Atomic GETDEL Challenges",
     inbound: ["api_gateway", "mcp_server"],
     outbound: ["celery_workers"],
   },
+  domain_services: {
+    id: "domain_services",
+    tier: 3,
+    label: "Domain Intelligence Core",
+    sublabel: "AST Graph & Tri-Signal RRF",
+    tag: "RRF k=60",
+    x: 500,
+    y: 90,
+    width: 190,
+    height: 76,
+    source: { path: "backend/app/modules/retrieval/services/semantic.py", line: 16, label: "Tri-Signal Hybrid Search (RRF)" },
+    description: "Core intelligence combining 2-hop blast radius call graphs, RRF hybrid retrieval, and CI correlation.",
+    sla: "Sub-15ms Code Search • 2-Hop Graph Traversal",
+    inbound: ["api_gateway", "mcp_server"],
+    outbound: ["postgres_db", "gemini_llm"],
+  },
   celery_workers: {
     id: "celery_workers",
-    type: "backend",
-    label: "Celery Workers",
+    tier: 3,
+    label: "Celery Worker Pool",
     sublabel: "Async Indexing & Reviews",
-    tag: "Background Jobs",
+    tag: "Workers",
+    x: 500,
+    y: 250,
+    width: 190,
+    height: 76,
     source: { path: "backend/app/workers/repo_index.py", line: 90, label: "AST Repository Indexer" },
     description: "Distributed background workers running Tree-sitter CST parsing, vector embedding, and automated PR reviews.",
     sla: "Parallel AST Chunking • Non-Blocking HTTP",
@@ -123,10 +150,14 @@ const NODES: Record<string, ArchNode> = {
   },
   postgres_db: {
     id: "postgres_db",
-    type: "database",
+    tier: 4,
     label: "Neon PostgreSQL 16",
-    sublabel: "pgvector + HNSW Indexes",
-    tag: "Port :5432 SSL",
+    sublabel: "pgvector HNSW + Relational",
+    tag: ":5432",
+    x: 750,
+    y: 50,
+    width: 180,
+    height: 68,
     source: { path: "backend/app/db/session.py", line: 13, label: "Async Engine & Session Pool" },
     description: "Relational persistence with pgvector HNSW indexing, tsvector full-text search, and OAuth grant models.",
     sla: "ACID Compliance • Sub-10ms Cosine Distance",
@@ -135,10 +166,14 @@ const NODES: Record<string, ArchNode> = {
   },
   gemini_llm: {
     id: "gemini_llm",
-    type: "external",
-    label: "Google Gemini",
+    tier: 4,
+    label: "Google Gemini AI",
     sublabel: "gemini-3.5-flash-lite",
-    tag: "LiteLLM Adapter",
+    tag: "384d Vectors",
+    x: 750,
+    y: 145,
+    width: 180,
+    height: 68,
     source: { path: "backend/app/ai/providers/openai_adapter.py", line: 1, label: "LiteLLM Gemini Adapter" },
     description: "Multi-provider AI cluster with Gemini 3.5 Flash Lite primary, round-robin failover to Groq, and 384d vector embeddings.",
     sla: "Sub-600ms Structured Output • 384d Vectors",
@@ -147,10 +182,14 @@ const NODES: Record<string, ArchNode> = {
   },
   github_platform: {
     id: "github_platform",
-    type: "external",
+    tier: 4,
     label: "GitHub Platform",
     sublabel: "Checks API & Webhooks",
-    tag: "VCS & Octokit",
+    tag: "Octokit",
+    x: 750,
+    y: 240,
+    width: 180,
+    height: 68,
     source: { path: "backend/app/modules/github/services/checks.py", line: 434, label: "PR Checks Ingestion" },
     description: "Ingests pull request webhooks, runs live CI correlation against blast radius, and posts automated line comments.",
     sla: "HMAC-SHA256 Webhook Verification",
@@ -159,10 +198,14 @@ const NODES: Record<string, ArchNode> = {
   },
   jira_cloud: {
     id: "jira_cloud",
-    type: "external",
+    tier: 4,
     label: "Jira Cloud",
     sublabel: "REST API v3 & ADF",
     tag: "OAuth 3LO",
+    x: 750,
+    y: 335,
+    width: 180,
+    height: 68,
     source: { path: "backend/app/integrations/jira/client.py", line: 41, label: "Async Jira REST Client" },
     description: "Bidirectional synchronization: converts ADF specs to Markdown, auto-registers webhooks, and transitions tickets.",
     sla: "Fernet enc:v1 Token Security • Zero-Click 3LO",
@@ -170,6 +213,35 @@ const NODES: Record<string, ArchNode> = {
     outbound: ["api_gateway"],
   },
 };
+
+const CONNECTIONS: ConnectionDef[] = [
+  // Client & Auth
+  { id: "c1", from: "client", to: "clerk_auth", path: "M 115 142 L 115 200" },
+  { id: "c2", from: "client", to: "api_gateway", path: "M 200 106 L 260 106" },
+  { id: "c3", from: "clerk_auth", to: "api_gateway", path: "M 200 236 C 230 236, 230 120, 260 120" },
+
+  // API Gateway
+  { id: "c4", from: "api_gateway", to: "domain_services", path: "M 440 106 L 500 128" },
+  { id: "c5", from: "api_gateway", to: "redis_queue", path: "M 350 142 L 350 310" },
+
+  // MCP Server
+  { id: "c6", from: "mcp_server", to: "domain_services", path: "M 440 216 C 470 216, 470 148, 500 148" },
+  { id: "c7", from: "mcp_server", to: "redis_queue", path: "M 350 262 L 350 310" },
+
+  // Redis to Celery
+  { id: "c8", from: "redis_queue", to: "celery_workers", path: "M 440 346 C 470 346, 470 288, 500 288" },
+
+  // Domain Services to Storage/AI
+  { id: "c9", from: "domain_services", to: "postgres_db", path: "M 690 110 C 720 110, 720 84, 750 84" },
+  { id: "c10", from: "domain_services", to: "gemini_llm", path: "M 690 135 C 720 135, 720 179, 750 179" },
+
+  // Celery Workers to Storage/AI/Jira
+  { id: "c11", from: "celery_workers", to: "postgres_db", path: "M 690 270 C 720 270, 720 95, 750 95" },
+  { id: "c12", from: "celery_workers", to: "jira_cloud", path: "M 690 305 C 720 305, 720 369, 750 369" },
+
+  // GitHub to Gateway
+  { id: "c13", from: "github_platform", to: "api_gateway", path: "M 750 265 C 710 265, 460 30, 360 70" },
+];
 
 interface ArchView {
   id: string;
@@ -182,7 +254,7 @@ interface ArchView {
 const VIEWS: ArchView[] = [
   {
     id: "full-topology",
-    label: "1. Full Topology",
+    label: "Full Topology",
     badge: "11 Services",
     focus: [
       "client",
@@ -201,78 +273,33 @@ const VIEWS: ArchView[] = [
   },
   {
     id: "sync-rest",
-    label: "2. Sync REST & Search",
-    badge: "Sub-15ms Path",
+    label: "Sync REST & Search",
+    badge: "Sub-15ms",
     focus: ["client", "clerk_auth", "api_gateway", "domain_services", "postgres_db"],
     note: "Synchronous HTTP path: user initiates search or inspection, Clerk JWT is verified, FastAPI routes to domain services, and PostgreSQL executes fused RRF retrieval.",
   },
   {
     id: "async-workers",
-    label: "3. Async Celery & Redis",
-    badge: "Background Jobs",
+    label: "Async Celery & Redis",
+    badge: "Queue Workers",
     focus: ["api_gateway", "redis_queue", "celery_workers", "postgres_db", "gemini_llm", "jira_cloud"],
     note: "Asynchronous processing path: long-running AST parsing, vector embedding, PR reviews, and Jira syncing are decoupled via Redis message broker.",
   },
   {
     id: "mcp-governance",
-    label: "4. MCP Agent Governance",
-    badge: "RFC 9728 & OAuth 2.1",
+    label: "MCP Governance",
+    badge: "RFC 9728",
     focus: ["mcp_server", "redis_queue", "domain_services", "postgres_db"],
     note: "Model Context Protocol gateway: external coding agents authenticate via OAuth 2.1 PKCE, request approvals via Redis 300s challenges, and execute 28 governed tools.",
   },
   {
-    id: "external-saas",
-    label: "5. External SaaS & AI",
-    badge: "Cloud Integrations",
+    id: "cloud-saas",
+    label: "Cloud SaaS & AI",
+    badge: "Integrations",
     focus: ["clerk_auth", "api_gateway", "gemini_llm", "github_platform", "jira_cloud"],
     note: "External cloud boundary: Clerk authentication, Google Gemini AI inference, GitHub Actions checks correlation, and Jira Cloud bidirectional sync.",
   },
 ];
-
-const TYPE_STYLES: Record<ComponentType, { border: string; bg: string; text: string; glow: string; badge: string }> = {
-  frontend: {
-    border: "border-cyan-500/50 hover:border-cyan-400",
-    bg: "bg-cyan-950/30",
-    text: "text-cyan-400",
-    glow: "shadow-cyan-500/20",
-    badge: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
-  },
-  backend: {
-    border: "border-emerald-500/50 hover:border-emerald-400",
-    bg: "bg-emerald-950/30",
-    text: "text-emerald-400",
-    glow: "shadow-emerald-500/20",
-    badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  },
-  database: {
-    border: "border-purple-500/50 hover:border-purple-400",
-    bg: "bg-purple-950/30",
-    text: "text-purple-400",
-    glow: "shadow-purple-500/20",
-    badge: "bg-purple-500/15 text-purple-300 border-purple-500/30",
-  },
-  security: {
-    border: "border-rose-500/50 hover:border-rose-400",
-    bg: "bg-rose-950/30",
-    text: "text-rose-400",
-    glow: "shadow-rose-500/20",
-    badge: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  },
-  messagebus: {
-    border: "border-orange-500/50 hover:border-orange-400",
-    bg: "bg-orange-950/30",
-    text: "text-orange-400",
-    glow: "shadow-orange-500/20",
-    badge: "bg-orange-500/15 text-orange-300 border-orange-500/30",
-  },
-  external: {
-    border: "border-amber-500/50 hover:border-amber-400",
-    bg: "bg-amber-950/30",
-    text: "text-amber-400",
-    glow: "shadow-amber-500/20",
-    badge: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  },
-};
 
 export function SystemArchitectureVisual() {
   const [activeViewId, setActiveViewId] = useState<string>("full-topology");
@@ -283,48 +310,36 @@ export function SystemArchitectureVisual() {
 
   const isFocused = (id: string) => currentView.focus.includes(id);
 
+  // Connection is active if both ends are in focus and either no selection or connects with selected node
+  const isConnHighlighted = (c: ConnectionDef) => {
+    const fromFocus = isFocused(c.from);
+    const toFocus = isFocused(c.to);
+    if (!fromFocus || !toFocus) return false;
+    return c.from === selectedNodeId || c.to === selectedNodeId;
+  };
+
+  const isConnVisible = (c: ConnectionDef) => {
+    return isFocused(c.from) && isFocused(c.to);
+  };
+
   return (
-    <div className="my-6 rounded-2xl bg-[#030712] text-slate-200 border border-white/15 overflow-hidden shadow-2xl relative font-sans">
+    <div className="my-6 rounded-2xl bg-[#090D14] text-slate-200 border border-white/10 overflow-hidden shadow-2xl relative font-sans">
       
-      {/* Archify Top Control Bar */}
-      <div className="px-5 py-3.5 bg-[#090F1E] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+      {/* Top Header & Chapter Switcher */}
+      <div className="px-5 py-3.5 bg-[#0D121D] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
             <h3 className="font-mono text-xs font-bold text-white uppercase tracking-wider">
-              TRACEIQ SYSTEM ARCHITECTURE &amp; TOPOLOGY
+              SYSTEM TOPOLOGY &amp; SERVICE MESH
             </h3>
           </div>
-          <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-slate-300 border border-white/10">
-            SHOWCASE v2.17
+          <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400 border border-white/10">
+            BLUEPRINT v2.17
           </span>
         </div>
 
-        {/* Legend Pills */}
-        <div className="hidden lg:flex items-center gap-3 text-[10px] font-mono">
-          <span className="flex items-center gap-1.5 text-cyan-300">
-            <span className="w-2 h-2 rounded-full bg-cyan-400" /> Frontend
-          </span>
-          <span className="flex items-center gap-1.5 text-emerald-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" /> Backend
-          </span>
-          <span className="flex items-center gap-1.5 text-rose-300">
-            <span className="w-2 h-2 rounded-full bg-rose-400" /> Security
-          </span>
-          <span className="flex items-center gap-1.5 text-purple-300">
-            <span className="w-2 h-2 rounded-full bg-purple-400" /> Database
-          </span>
-          <span className="flex items-center gap-1.5 text-orange-300">
-            <span className="w-2 h-2 rounded-full bg-orange-400" /> Message Bus
-          </span>
-          <span className="flex items-center gap-1.5 text-amber-300">
-            <span className="w-2 h-2 rounded-full bg-amber-400" /> External
-          </span>
-        </div>
-      </div>
-
-      {/* Chapter / Views Selector Strip */}
-      <div className="px-5 py-3 bg-[#0B132B]/80 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+        {/* View Selection Tabs */}
         <div className="flex flex-wrap items-center gap-1.5">
           {VIEWS.map((view) => {
             const isActive = view.id === activeViewId;
@@ -332,168 +347,229 @@ export function SystemArchitectureVisual() {
               <button
                 key={view.id}
                 onClick={() => setActiveViewId(view.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all flex items-center gap-2 ${
+                className={`px-2.5 py-1 rounded text-xs font-mono transition-all flex items-center gap-1.5 cursor-pointer ${
                   isActive
-                    ? "bg-sky-500/20 text-sky-300 border border-sky-400/50 shadow-sm shadow-sky-500/20"
-                    : "bg-white/5 text-slate-400 hover:text-slate-200 hover:bg-white/10 border border-transparent"
+                    ? "bg-white text-black font-bold shadow-sm"
+                    : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border border-transparent"
                 }`}
               >
                 <span>{view.label}</span>
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? "bg-sky-400/20 text-sky-200" : "bg-black/30 text-slate-500"}`}>
+                <span className={`text-[10px] px-1 py-0.2 rounded ${isActive ? "bg-black/20 text-black" : "bg-white/10 text-slate-400"}`}>
                   {view.badge}
                 </span>
               </button>
             );
           })}
         </div>
-
-        <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-          <Zap className="w-3.5 h-3.5 text-amber-400" />
-          <span>Click any service to inspect</span>
-        </div>
       </div>
 
-      {/* Active Chapter Note Banner */}
-      <div className="px-5 py-2.5 bg-sky-950/30 border-b border-sky-500/20 flex items-center gap-2.5 text-xs text-sky-200 font-sans">
-        <span className="font-mono font-bold text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
-          Active View
-        </span>
+      {/* View Description Subtitle */}
+      <div className="px-5 py-2.5 bg-white/[0.02] border-b border-white/5 flex items-center justify-between gap-4 text-xs font-mono text-slate-400">
         <p className="line-clamp-1">{currentView.note}</p>
+        <span className="text-[11px] text-slate-400 shrink-0 hidden md:inline">
+          Click node to trace wireframe paths
+        </span>
       </div>
 
-      {/* Main Architectural Canvas */}
-      <div 
-        className="p-6 relative bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] min-h-[480px]"
-      >
-        {/* Tier Group Headers */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 px-1">
-          <div>Tier 1 // Client &amp; Ingress</div>
-          <div>Tier 2 // Gateway &amp; Governance</div>
-          <div>Tier 3 // Intelligence Core</div>
-          <div>Tier 4 // Storage &amp; External SaaS</div>
-        </div>
-
-        {/* 4-Tier Interactive Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 relative z-10">
+      {/* Main Interactive SVG Blueprint Canvas */}
+      <div className="p-4 sm:p-6 relative bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:24px_24px] overflow-x-auto">
+        <div className="min-w-[880px] relative">
           
-          {/* Column 1: Client & Ingress */}
-          <div className="space-y-4">
-            <NodeCard
-              node={NODES.client}
-              isFocused={isFocused("client")}
-              isSelected={selectedNodeId === "client"}
-              onSelect={() => setSelectedNodeId("client")}
-            />
-            <NodeCard
-              node={NODES.clerk_auth}
-              isFocused={isFocused("clerk_auth")}
-              isSelected={selectedNodeId === "clerk_auth"}
-              onSelect={() => setSelectedNodeId("clerk_auth")}
-            />
+          {/* Tier Boundary Labels */}
+          <div className="grid grid-cols-4 gap-4 mb-2 text-[10px] font-mono font-semibold uppercase tracking-widest text-slate-500 px-2">
+            <div>Tier 1 // Client &amp; Ingress</div>
+            <div>Tier 2 // Gateway &amp; Broker</div>
+            <div>Tier 3 // Intelligence Core</div>
+            <div>Tier 4 // Storage &amp; Cloud SaaS</div>
           </div>
 
-          {/* Column 2: Gateway & Governance */}
-          <div className="space-y-4">
-            <NodeCard
-              node={NODES.api_gateway}
-              isFocused={isFocused("api_gateway")}
-              isSelected={selectedNodeId === "api_gateway"}
-              onSelect={() => setSelectedNodeId("api_gateway")}
-            />
-            <NodeCard
-              node={NODES.mcp_server}
-              isFocused={isFocused("mcp_server")}
-              isSelected={selectedNodeId === "mcp_server"}
-              onSelect={() => setSelectedNodeId("mcp_server")}
-            />
-            <NodeCard
-              node={NODES.redis_queue}
-              isFocused={isFocused("redis_queue")}
-              isSelected={selectedNodeId === "redis_queue"}
-              onSelect={() => setSelectedNodeId("redis_queue")}
-            />
-          </div>
+          <svg
+            viewBox="0 0 960 420"
+            className="w-full h-auto drop-shadow-sm select-none"
+            role="img"
+            aria-label="TraceIQ System Architecture and Service Mesh Topology"
+          >
+            <defs>
+              {/* Neutral Dotted Line Markers */}
+              <marker
+                id="dot-arrow"
+                viewBox="0 0 10 10"
+                refX="7"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#64748B" />
+              </marker>
 
-          {/* Column 3: Intelligence Core */}
-          <div className="space-y-4">
-            <NodeCard
-              node={NODES.domain_services}
-              isFocused={isFocused("domain_services")}
-              isSelected={selectedNodeId === "domain_services"}
-              onSelect={() => setSelectedNodeId("domain_services")}
-            />
-            <NodeCard
-              node={NODES.celery_workers}
-              isFocused={isFocused("celery_workers")}
-              isSelected={selectedNodeId === "celery_workers"}
-              onSelect={() => setSelectedNodeId("celery_workers")}
-            />
-          </div>
+              <marker
+                id="dot-arrow-active"
+                viewBox="0 0 10 10"
+                refX="7"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#FFFFFF" />
+              </marker>
+            </defs>
 
-          {/* Column 4: Storage & External SaaS */}
-          <div className="space-y-4">
-            <NodeCard
-              node={NODES.postgres_db}
-              isFocused={isFocused("postgres_db")}
-              isSelected={selectedNodeId === "postgres_db"}
-              onSelect={() => setSelectedNodeId("postgres_db")}
-            />
-            <NodeCard
-              node={NODES.gemini_llm}
-              isFocused={isFocused("gemini_llm")}
-              isSelected={selectedNodeId === "gemini_llm"}
-              onSelect={() => setSelectedNodeId("gemini_llm")}
-            />
-            <NodeCard
-              node={NODES.github_platform}
-              isFocused={isFocused("github_platform")}
-              isSelected={selectedNodeId === "github_platform"}
-              onSelect={() => setSelectedNodeId("github_platform")}
-            />
-            <NodeCard
-              node={NODES.jira_cloud}
-              isFocused={isFocused("jira_cloud")}
-              isSelected={selectedNodeId === "jira_cloud"}
-              onSelect={() => setSelectedNodeId("jira_cloud")}
-            />
-          </div>
+            {/* Tier Column Dividing Lines (Dotted Vertical Grid) */}
+            <line x1="230" y1="20" x2="230" y2="400" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+            <line x1="470" y1="20" x2="470" y2="400" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+            <line x1="720" y1="20" x2="720" y2="400" stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
+
+            {/* Dotted Connecting Lines (Wireframes) */}
+            {CONNECTIONS.map((conn) => {
+              const highlighted = isConnHighlighted(conn);
+              const visible = isConnVisible(conn);
+
+              return (
+                <path
+                  key={conn.id}
+                  d={conn.path}
+                  fill="none"
+                  stroke={highlighted ? "#FFFFFF" : visible ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.05)"}
+                  strokeWidth={highlighted ? "2" : "1.25"}
+                  strokeDasharray="4 4"
+                  markerEnd={highlighted ? "url(#dot-arrow-active)" : visible ? "url(#dot-arrow)" : undefined}
+                  className="transition-all duration-200"
+                />
+              );
+            })}
+
+            {/* Architecture Node Cards */}
+            {Object.values(NODES).map((node) => {
+              const isSelected = selectedNodeId === node.id;
+              const focused = isFocused(node.id);
+
+              return (
+                <g
+                  key={node.id}
+                  onClick={() => setSelectedNodeId(node.id)}
+                  className="cursor-pointer group"
+                >
+                  {/* Card Background Container */}
+                  <rect
+                    x={node.x}
+                    y={node.y}
+                    width={node.width}
+                    height={node.height}
+                    rx="10"
+                    fill={isSelected ? "#161E2E" : focused ? "#0E1420" : "#090D14"}
+                    stroke={isSelected ? "#FFFFFF" : focused ? "rgba(255,255,255,0.2)" : "rgba(255,255,255,0.06)"}
+                    strokeWidth={isSelected ? "1.75" : "1"}
+                    className="transition-all duration-200"
+                  />
+
+                  {/* Header Tag / Port Badge */}
+                  <rect
+                    x={node.x + node.width - 56}
+                    y={node.y + 10}
+                    width="46"
+                    height="18"
+                    rx="4"
+                    fill={isSelected ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.05)"}
+                    stroke="rgba(255,255,255,0.1)"
+                    strokeWidth="0.75"
+                  />
+                  <text
+                    x={node.x + node.width - 33}
+                    y={node.y + 22}
+                    textAnchor="middle"
+                    fill={isSelected ? "#FFFFFF" : "#94A3B8"}
+                    fontSize="9.5"
+                    fontFamily="monospace"
+                    fontWeight="600"
+                  >
+                    {node.tag}
+                  </text>
+
+                  {/* Node Label */}
+                  <text
+                    x={node.x + 14}
+                    y={node.y + 27}
+                    fill={isSelected ? "#FFFFFF" : focused ? "#F1F5F9" : "#64748B"}
+                    fontSize="12"
+                    fontWeight="700"
+                    fontFamily="sans-serif"
+                    className="group-hover:fill-white transition-colors"
+                  >
+                    {node.label}
+                  </text>
+
+                  {/* Node Sublabel */}
+                  <text
+                    x={node.x + 14}
+                    y={node.y + 44}
+                    fill={isSelected ? "#CBD5E1" : focused ? "#94A3B8" : "#475569"}
+                    fontSize="10"
+                    fontFamily="monospace"
+                  >
+                    {node.sublabel}
+                  </text>
+
+                  {/* Selection Indicator Pill */}
+                  {isSelected && (
+                    <circle
+                      cx={node.x + 10}
+                      cy={node.y + node.height - 12}
+                      r="3"
+                      fill="#FFFFFF"
+                    />
+                  )}
+                  {isSelected && (
+                    <text
+                      x={node.x + 20}
+                      y={node.y + node.height - 9}
+                      fill="#FFFFFF"
+                      fontSize="8.5"
+                      fontFamily="monospace"
+                      fontWeight="bold"
+                    >
+                      SELECTED
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
         </div>
       </div>
 
-      {/* Archify Interactive Node Inspector Drawer */}
-      <div className="p-6 bg-[#090F1E] border-t border-white/10 flex flex-col lg:flex-row items-start justify-between gap-6">
-        <div className="space-y-3 max-w-3xl flex-1">
+      {/* Clean Monochrome Inspector Drawer */}
+      <div className="p-5 sm:p-6 bg-[#0D121D] border-t border-white/10 flex flex-col lg:flex-row items-start justify-between gap-6">
+        <div className="space-y-3.5 max-w-3xl flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${TYPE_STYLES[selectedNode.type].badge}`}>
-              {selectedNode.type}
-            </span>
-            <h4 className="text-base sm:text-lg font-serif font-bold text-white flex items-center gap-2">
+            <h4 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
               <span>{selectedNode.label}</span>
               <span className="text-xs font-mono font-normal text-slate-400">({selectedNode.sublabel})</span>
             </h4>
-            <span className="text-[11px] font-mono bg-black/50 px-2 py-0.5 rounded text-amber-300 border border-white/10">
+            <span className="text-[11px] font-mono bg-white/5 px-2 py-0.5 rounded text-white border border-white/10">
               {selectedNode.tag}
             </span>
           </div>
 
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans">
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
             {selectedNode.description}
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs font-mono">
-            <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1">
-              <span className="text-[10px] uppercase text-slate-400 block font-bold">Source Implementation</span>
-              <div className="text-sky-300 flex items-center gap-1.5 truncate">
-                <FileCode2 className="w-3.5 h-3.5 shrink-0" />
+            <div className="p-3 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
+              <span className="text-[10px] uppercase text-slate-400 block font-semibold">Source Implementation</span>
+              <div className="text-white flex items-center gap-1.5 truncate">
+                <FileCode2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                 <span className="truncate">{selectedNode.source.path}:{selectedNode.source.line}</span>
               </div>
               <span className="text-[11px] text-slate-400">{selectedNode.source.label}</span>
             </div>
 
-            <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1">
-              <span className="text-[10px] uppercase text-slate-400 block font-bold">Performance &amp; Security SLA</span>
-              <div className="text-emerald-300 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <div className="p-3 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
+              <span className="text-[10px] uppercase text-slate-400 block font-semibold">Performance &amp; Security SLA</span>
+              <div className="text-white flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                 <span>{selectedNode.sla}</span>
               </div>
             </div>
@@ -503,11 +579,11 @@ export function SystemArchitectureVisual() {
         {/* Directed Flow Connections */}
         <div className="lg:w-72 shrink-0 space-y-3 bg-black/40 p-4 rounded-xl border border-white/10 text-xs font-mono">
           <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">
-            Node Connections ({selectedNode.id})
+            Node Wireframes ({selectedNode.id})
           </span>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div>
-              <span className="text-[10px] text-sky-400 block mb-1">Inbound Callers:</span>
+              <span className="text-[10px] text-slate-400 block mb-1">Inbound Callers:</span>
               <div className="flex flex-wrap gap-1">
                 {selectedNode.inbound.length > 0 ? (
                   selectedNode.inbound.map((inb) => (
@@ -522,7 +598,7 @@ export function SystemArchitectureVisual() {
             </div>
 
             <div>
-              <span className="text-[10px] text-emerald-400 block mb-1">Outbound Targets:</span>
+              <span className="text-[10px] text-slate-400 block mb-1">Outbound Targets:</span>
               <div className="flex flex-wrap gap-1">
                 {selectedNode.outbound.length > 0 ? (
                   selectedNode.outbound.map((out) => (
@@ -531,7 +607,7 @@ export function SystemArchitectureVisual() {
                     </span>
                   ))
                 ) : (
-                  <span className="text-slate-500 italic text-[11px]">None (Sink / External)</span>
+                  <span className="text-slate-500 italic text-[11px]">None (Sink / Terminal)</span>
                 )}
               </div>
             </div>
@@ -539,51 +615,5 @@ export function SystemArchitectureVisual() {
         </div>
       </div>
     </div>
-  );
-}
-
-function NodeCard({
-  node,
-  isFocused,
-  isSelected,
-  onSelect,
-}: {
-  node: ArchNode;
-  isFocused: boolean;
-  isSelected: boolean;
-  onSelect: () => void;
-}) {
-  const style = TYPE_STYLES[node.type];
-
-  return (
-    <button
-      onClick={onSelect}
-      className={`w-full text-left p-3.5 rounded-xl border transition-all relative group cursor-pointer ${
-        isSelected
-          ? `${style.bg} ${style.border} ring-2 ring-sky-400 shadow-lg ${style.glow} scale-[1.02] z-20`
-          : isFocused
-            ? `${style.bg} ${style.border} hover:scale-[1.01] opacity-100 shadow-sm z-10`
-            : "bg-white/[0.02] border-white/10 opacity-35 hover:opacity-70 grayscale-[60%] hover:grayscale-0"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-1 mb-1.5">
-        <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${style.badge}`}>
-          {node.type}
-        </span>
-        <span className="text-[10px] font-mono text-slate-400 font-semibold">{node.tag}</span>
-      </div>
-
-      <h5 className="font-serif font-bold text-sm text-white group-hover:text-sky-300 transition-colors">
-        {node.label}
-      </h5>
-      <p className="text-[11px] text-slate-300 font-sans mt-0.5 line-clamp-1">{node.sublabel}</p>
-
-      {isSelected && (
-        <div className="mt-2 pt-1.5 border-t border-white/15 flex items-center justify-between text-[10px] font-mono text-sky-400">
-          <span>Active Target</span>
-          <CheckCircle2 className="w-3.5 h-3.5" />
-        </div>
-      )}
-    </button>
   );
 }

@@ -3,22 +3,17 @@
 import React, { useState } from "react";
 import {
   Kanban,
-  RefreshCw,
-  ShieldCheck,
   KeyRound,
-  Lock,
+  ShieldCheck,
   CheckCircle2,
-  ArrowRight,
-  Zap,
-  Globe,
   FileCode2,
+  ArrowRight,
 } from "lucide-react";
 
 interface JiraStep {
   id: string;
   stepNumber: number;
   badge: string;
-  badgeColor: string;
   title: string;
   description: string;
   detailTitle: string;
@@ -32,8 +27,7 @@ const JIRA_STEPS: JiraStep[] = [
   {
     id: "oauth-3lo",
     stepNumber: 1,
-    badge: "Stage 01 // 3LO OAuth",
-    badgeColor: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+    badge: "01 // 3LO OAUTH",
     title: "Zero-Click OAuth 2.0 (3LO)",
     description: "Authorizes Atlassian Cloud via single-use Redis CSRF state and resolves accessible resources dynamically.",
     detailTitle: "Fernet enc:v1: Encryption & Redis Single-Flight Lock",
@@ -45,8 +39,7 @@ const JIRA_STEPS: JiraStep[] = [
   {
     id: "webhooks",
     stepNumber: 2,
-    badge: "Stage 02 // Webhooks",
-    badgeColor: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+    badge: "02 // WEBHOOKS",
     title: "Auto-Registered Webhooks",
     description: "TraceIQ registers scoped HTTPS webhooks on Jira Cloud upon OAuth callback with 30-day dynamic renewal.",
     detailTitle: "Per-Tenant HMAC Webhook Routing & Verification",
@@ -58,8 +51,7 @@ const JIRA_STEPS: JiraStep[] = [
   {
     id: "adf-sync",
     stepNumber: 3,
-    badge: "Stage 03 // Parser",
-    badgeColor: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    badge: "03 // PARSER",
     title: "ADF Parsing & Version Snapshots",
     description: "Inbound ticket events convert ADF JSON into clean Markdown and append immutable RequirementVersion snapshots.",
     detailTitle: "Preserved Version History & Drift Detection",
@@ -71,8 +63,7 @@ const JIRA_STEPS: JiraStep[] = [
   {
     id: "transitions",
     stepNumber: 4,
-    badge: "Stage 04 // Outbound",
-    badgeColor: "bg-purple-500/15 text-purple-300 border-purple-500/30",
+    badge: "04 // OUTBOUND",
     title: "Workflow Transitions & ADF Comments",
     description: "Transition Jira tickets directly from TraceIQ (e.g. In Progress -> Done) and publish structured review findings.",
     detailTitle: "Rich ADF Commenting & Workflow Transitions",
@@ -88,38 +79,61 @@ export function JiraSyncVisual() {
   const current = JIRA_STEPS[activeStepIdx];
 
   return (
-    <div className="my-6 rounded-2xl bg-[#030712] text-slate-200 border border-white/15 overflow-hidden shadow-2xl relative font-sans">
+    <div className="my-6 rounded-2xl bg-[#090D14] text-slate-200 border border-white/10 overflow-hidden shadow-2xl relative font-sans">
       
-      {/* Archify Top Control Bar */}
-      <div className="px-5 py-3.5 bg-[#090F1E] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+      {/* Top Header */}
+      <div className="px-5 py-3.5 bg-[#0D121D] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <Kanban className="w-4 h-4 text-sky-400" />
+            <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
             <h3 className="font-mono text-xs font-bold text-white uppercase tracking-wider">
               JIRA CLOUD OAUTH 2.0 (3LO) &amp; AUTO-WEBHOOK PIPELINE
             </h3>
           </div>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-slate-300 border border-white/10">
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400 border border-white/10">
             SEQUENCE v2.17
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1">
-            <KeyRound className="w-3 h-3" />
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-300 border border-white/10 flex items-center gap-1">
+            <KeyRound className="w-3 h-3 text-slate-400" />
             Fernet enc:v1
           </span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-            <ShieldCheck className="w-3 h-3" />
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-300 border border-white/10 flex items-center gap-1">
+            <ShieldCheck className="w-3 h-3 text-slate-400" />
             Redis Mutex Lock
           </span>
         </div>
       </div>
 
-      {/* Main Canvas */}
-      <div className="p-6 relative bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] space-y-4">
+      {/* Main Flow Canvas with Dotted Connections */}
+      <div className="p-4 sm:p-6 relative bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:24px_24px] space-y-4">
         
-        {/* 4 Pipeline Stages */}
+        {/* Horizontal Dotted Line Header on Desktop */}
+        <div className="hidden lg:block">
+          <svg viewBox="0 0 800 24" className="w-full h-6" fill="none">
+            <defs>
+              <marker id="jira-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#FFFFFF" />
+              </marker>
+            </defs>
+            <line x1="50" y1="12" x2="750" y2="12" stroke="rgba(255,255,255,0.25)" strokeWidth="1.5" strokeDasharray="4 4" />
+            {[100, 300, 500, 700].map((cx, idx) => (
+              <circle
+                key={idx}
+                cx={cx}
+                cy="12"
+                r="4"
+                fill={activeStepIdx === idx ? "#FFFFFF" : "#090D14"}
+                stroke={activeStepIdx === idx ? "#FFFFFF" : "rgba(255,255,255,0.4)"}
+                strokeWidth="1.5"
+              />
+            ))}
+          </svg>
+        </div>
+
+        {/* 4 Pipeline Stages Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {JIRA_STEPS.map((step, idx) => {
             const isSelected = activeStepIdx === idx;
@@ -130,28 +144,30 @@ export function JiraSyncVisual() {
                 onClick={() => setActiveStepIdx(idx)}
                 className={`p-4 rounded-xl border text-left transition-all cursor-pointer relative group ${
                   isSelected
-                    ? "bg-white/10 border-white/40 ring-2 ring-sky-400 shadow-lg scale-[1.02] z-10"
-                    : "bg-white/[0.03] border-white/10 hover:border-white/25 hover:bg-white/[0.06] opacity-80"
+                    ? "bg-[#161E2E] border-white text-white ring-1 ring-white/50 shadow-lg scale-[1.02] z-10"
+                    : "bg-[#0E1420] border-white/10 hover:border-white/25 text-slate-300 opacity-80 hover:opacity-100"
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${step.badgeColor}`}>
+                  <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                    isSelected ? "bg-white text-black border-white" : "bg-white/5 text-slate-400 border-white/10"
+                  }`}>
                     {step.badge}
                   </span>
                   <span className="text-[10px] font-mono text-slate-400 font-bold">0{idx + 1}</span>
                 </div>
 
-                <h4 className="font-serif font-bold text-xs text-white group-hover:text-sky-300 transition-colors">
+                <h4 className="font-semibold text-xs text-white group-hover:text-white transition-colors">
                   {step.title}
                 </h4>
-                <p className="text-[11px] text-slate-300 font-sans mt-1 leading-snug line-clamp-2">
+                <p className="text-[11px] text-slate-400 mt-1 leading-snug line-clamp-2">
                   {step.description}
                 </p>
 
                 {isSelected && (
-                  <div className="mt-2 pt-1.5 border-t border-white/15 flex items-center justify-between text-[10px] font-mono text-sky-400">
+                  <div className="mt-3 pt-1.5 border-t border-white/15 flex items-center justify-between text-[10px] font-mono text-white">
                     <span>Active Stage</span>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
                   </div>
                 )}
               </button>
@@ -161,43 +177,43 @@ export function JiraSyncVisual() {
       </div>
 
       {/* Inspector Drawer */}
-      <div className="p-6 bg-[#090F1E] border-t border-white/10 flex flex-col lg:flex-row items-start justify-between gap-6 text-xs font-mono">
+      <div className="p-5 sm:p-6 bg-[#0D121D] border-t border-white/10 flex flex-col lg:flex-row items-start justify-between gap-6 text-xs font-mono">
         <div className="space-y-3 max-w-2xl flex-1">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wide">
+            <span className="text-[10px] font-bold text-white uppercase tracking-wide">
               Selected Phase // {current.title}
             </span>
             <span className="text-white/20">•</span>
-            <code className="text-[11px] bg-black/50 px-2 py-0.5 rounded text-amber-300 border border-white/10">
+            <code className="text-[11px] bg-black/50 px-2 py-0.5 rounded text-slate-300 border border-white/10">
               {current.endpoint}
             </code>
           </div>
 
-          <h4 className="text-base font-serif font-bold text-white">{current.detailTitle}</h4>
+          <h4 className="text-sm sm:text-base font-bold text-white">{current.detailTitle}</h4>
           <p className="text-xs text-slate-300 font-sans leading-relaxed">{current.detailBody}</p>
 
-          <div className="pt-1 flex items-center gap-2 text-emerald-300">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          <div className="pt-1 flex items-center gap-2 text-slate-300">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-slate-400" />
             <span className="text-[11px]">{current.securityGuarantee}</span>
           </div>
         </div>
 
         <div className="lg:w-64 shrink-0 space-y-2 bg-black/40 p-4 rounded-xl border border-white/10 text-xs">
-          <span className="text-[10px] uppercase text-slate-400 block font-bold">Implementation Reference</span>
-          <code className="text-[11px] text-sky-300 block truncate bg-white/5 p-1.5 rounded border border-white/10">
+          <span className="text-[10px] uppercase text-slate-400 block font-bold">Implementation File</span>
+          <code className="text-[11px] text-white block truncate bg-white/5 p-1.5 rounded border border-white/10">
             {current.sourceFile}
           </code>
 
           <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px]">
             <button
               onClick={() => setActiveStepIdx((prev) => (prev > 0 ? prev - 1 : JIRA_STEPS.length - 1))}
-              className="text-slate-400 hover:text-white transition-colors"
+              className="text-slate-400 hover:text-white transition-colors cursor-pointer"
             >
               &larr; Prev
             </button>
             <button
               onClick={() => setActiveStepIdx((prev) => (prev < JIRA_STEPS.length - 1 ? prev + 1 : 0))}
-              className="text-sky-400 hover:text-sky-300 font-bold transition-colors"
+              className="text-white font-bold transition-colors cursor-pointer"
             >
               Next &rarr;
             </button>

@@ -17,6 +17,11 @@
   <a href="https://langchain-ai.github.io/langgraph/"><img src="https://img.shields.io/badge/Agent-LangGraph_+_MultiProvider-4285F4?style=for-the-badge&logo=google" alt="LangGraph & Gemini" /></a>
 </p>
 
+> 📚 **Technical Guides & Architecture Blueprints**:
+> - [**How It Works & Presentation Defense Guide (`HOW_IT_WORKS.md`)**](HOW_IT_WORKS.md) — Technical explainer, 7-step code change lifecycle, 19 presentation terms (*sub-15ms*, *2-hop blast radius*, *RRF $k=60$*, *atomic `GETDEL`*), and 7 reviewer defense Q&As.
+> - [**AI Agent Context Blueprint (`CONTEXT.md`)**](CONTEXT.md) — Comprehensive technical mental model, architecture, database schemas, pipelines, MCP governance, and golden rules for AI coding agents.
+> - [**MCP Server Handoff & Logs (`AGENT_HANDOFF.md`)**](AGENT_HANDOFF.md) — Model Context Protocol implementation details, RFC standards, and 15/15 live test verification logs.
+
 ---
 
 ## ⚡ Executive Summary
@@ -336,6 +341,9 @@ TraceIQ/
 │   ├── lib/                         # API client wrapper, types, and utilities
 │   ├── stores/                      # Zustand state stores (workspace selection)
 │   └── package.json                 # Frontend dependencies and scripts
+├── CONTEXT.md                    # Universal AI coding agent architecture & implementation blueprint
+├── HOW_IT_WORKS.md               # Technical explainer, 7-step lifecycle & presentation glossary
+├── AGENT_HANDOFF.md              # Model Context Protocol (MCP) server logs & verification
 └── README.md
 ```
 

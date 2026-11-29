@@ -14,7 +14,8 @@ import {
   Search,
   Server,
   Code2,
-  Workflow
+  Workflow,
+  Cpu
 } from "lucide-react";
 
 export interface NavGroup {
@@ -69,6 +70,12 @@ export const DOCS_NAV_GROUPS: NavGroup[] = [
         label: "Jira OAuth & Sync",
         icon: <Kanban className="w-4 h-4" />,
         badge: "OAuth 3LO",
+      },
+      {
+        id: "mcp-server",
+        label: "Model Context Protocol",
+        icon: <Cpu className="w-4 h-4" />,
+        badge: "RFC 9728",
       },
     ],
   },

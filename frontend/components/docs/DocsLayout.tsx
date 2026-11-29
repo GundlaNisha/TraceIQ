@@ -13,6 +13,7 @@ import { WorkingDoc } from "./content/WorkingDoc";
 import { CoreConceptsDoc } from "./content/CoreConceptsDoc";
 import { AiAgentDoc } from "./content/AiAgentDoc";
 import { JiraIntegrationDoc } from "./content/JiraIntegrationDoc";
+import { McpServerDoc } from "./content/McpServerDoc";
 import { UserGuidesDoc } from "./content/UserGuidesDoc";
 import { ProjectStructureDoc } from "./content/ProjectStructureDoc";
 import { ApiReferenceDoc } from "./content/ApiReferenceDoc";
@@ -68,6 +69,16 @@ const TOC_MAP: Record<string, TOCItem[]> = {
     { id: "adf-to-markdown", label: "ADF Document Parser", level: 2 },
     { id: "status-transitions", label: "Workflow Transitions", level: 2 },
     { id: "jira-webhooks", label: "Auto-Webhooks & Testing", level: 2 },
+  ],
+  "mcp-server": [
+    { id: "mcp-overview", label: "MCP Server Overview", level: 2 },
+    { id: "mcp-architecture", label: "Dual Transport Architecture", level: 2 },
+    { id: "mcp-oauth", label: "OAuth 2.1 & RFC Standards", level: 2 },
+    { id: "mcp-approval-gate", label: "Two-Step Approval Gate", level: 2 },
+    { id: "mcp-tools-catalog", label: "28 Governed Tools Catalog", level: 2 },
+    { id: "mcp-client-setup", label: "Client Setup (agy, Claude)", level: 2 },
+    { id: "mcp-env-config", label: "Environment & Deployment", level: 2 },
+    { id: "mcp-verification", label: "Automated Verification", level: 2 },
   ],
   "user-guides": [
     { id: "managing-workspaces", label: "1. Team Workspaces & Invites", level: 2 },
@@ -165,6 +176,7 @@ export function DocsLayout() {
           {activeSection === "core-concepts" && <CoreConceptsDoc />}
           {activeSection === "ai-agent" && <AiAgentDoc />}
           {activeSection === "jira-integration" && <JiraIntegrationDoc />}
+          {activeSection === "mcp-server" && <McpServerDoc />}
           {activeSection === "user-guides" && <UserGuidesDoc />}
           {activeSection === "project-structure" && <ProjectStructureDoc />}
           {activeSection === "api-reference" && <ApiReferenceDoc />}

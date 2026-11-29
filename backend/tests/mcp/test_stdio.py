@@ -8,7 +8,7 @@ from mcp.client.stdio import StdioServerParameters
 
 
 @pytest.mark.anyio
-async def test_stdio_process_keeps_stdout_protocol_clean() -> None:
+async def test_stdio_process_keeps_stdout_protocol_clean(tmp_path: Path) -> None:
     environment = os.environ.copy()
     environment.update(
         {
@@ -16,6 +16,8 @@ async def test_stdio_process_keeps_stdout_protocol_clean() -> None:
             "MCP_SERVER_ENABLED": "false",
             "TRACEIQ_MCP_TOKEN": "",
             "TRACEIQ_MCP_TOKEN_FILE": "",
+            "XDG_CONFIG_HOME": str(tmp_path),
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
         }
     )
     parameters = StdioServerParameters(

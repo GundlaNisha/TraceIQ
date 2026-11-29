@@ -13,6 +13,9 @@ import {
   Check,
   X,
   Cpu,
+  Workflow,
+  Activity,
+  Layers,
 } from "lucide-react";
 
 type ScenarioId = "verify" | "mention" | "hitl";
@@ -136,9 +139,9 @@ export function AgentChatbotVisual() {
       : scenario.activeNode;
 
   return (
-    <div className="rounded-2xl bg-[#090D14] text-slate-200 border border-white/10 shadow-2xl overflow-hidden font-sans">
+    <div className="my-6 rounded-2xl bg-[#090D14] text-slate-200 border border-white/10 shadow-2xl overflow-hidden font-sans">
       
-      {/* Top Browser / App Frame Header */}
+      {/* Top App Frame Header */}
       <div className="px-4 sm:px-6 py-3.5 bg-[#0D121D] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
@@ -146,17 +149,17 @@ export function AgentChatbotVisual() {
             <span className="w-2.5 h-2.5 rounded-full bg-white/40" />
             <span className="w-2.5 h-2.5 rounded-full bg-white/60" />
           </div>
-          <div className="flex items-center gap-2 font-mono text-[11px] text-slate-300">
+          <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
             <Bot className="w-3.5 h-3.5 text-white" />
             <span className="font-semibold text-white">TraceIQ AI Coding Agent</span>
             <span className="hidden sm:inline text-slate-500">//</span>
             <span className="hidden sm:inline text-slate-400">
-              LangGraph Stateful Orchestrator
+              LangGraph Stateful Orchestration
             </span>
           </div>
         </div>
 
-        {/* Scenario Switcher Tabs */}
+        {/* Interactive Scenario Tabs */}
         <div className="flex items-center gap-1.5">
           {(Object.keys(SCENARIOS) as ScenarioId[]).map((key) => {
             const item = SCENARIOS[key];
@@ -166,7 +169,7 @@ export function AgentChatbotVisual() {
                 key={key}
                 type="button"
                 onClick={() => handleSelectScenario(key)}
-                className={`px-2.5 py-1 rounded text-xs font-mono transition-all cursor-pointer ${
+                className={`px-3 py-1 rounded text-xs font-mono transition-all cursor-pointer ${
                   isSelected
                     ? "bg-white text-black font-bold shadow-sm"
                     : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border border-transparent"
@@ -179,13 +182,13 @@ export function AgentChatbotVisual() {
         </div>
       </div>
 
-      {/* Main Split Body: Left Workspace, Right SVG LangGraph State Machine */}
+      {/* Main Split Body: Left Chat Workspace (Span 6) & Right Revamped LangGraph Diagram (Span 6) */}
       <div className="grid grid-cols-1 lg:grid-cols-12">
         
-        {/* LEFT COLUMN: Chat Workspace (Span 7) */}
-        <div className="lg:col-span-7 p-4 sm:p-6 space-y-4 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#090D14]">
+        {/* LEFT COLUMN: Chat Workspace (Span 6) */}
+        <div className="lg:col-span-6 p-4 sm:p-6 space-y-4 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#090D14]">
           
-          {/* Session Meta Bar */}
+          {/* Session Meta Header */}
           <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 pb-3 border-b border-white/10">
             <span className="flex items-center gap-2 text-white font-semibold truncate">
               <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
@@ -196,14 +199,14 @@ export function AgentChatbotVisual() {
             </span>
           </div>
 
-          {/* User Prompt Bubble with @Mentions */}
+          {/* User Prompt Bubble */}
           <div className="flex justify-end">
-            <div className="max-w-[90%] rounded-xl rounded-tr-sm bg-[#161E2E] border border-white/15 px-4 py-3 text-xs sm:text-sm text-white leading-relaxed shadow-sm">
+            <div className="max-w-[92%] rounded-xl rounded-tr-sm bg-[#161E2E] border border-white/15 px-4 py-3 text-xs sm:text-sm text-white leading-relaxed shadow-sm">
               {scenario.userPrompt}
             </div>
           </div>
 
-          {/* Live Tool Execution Stream */}
+          {/* Live Tool Invocation Stream */}
           <div className="rounded-xl bg-[#0E1420] border border-white/10 p-3 space-y-2">
             <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 uppercase tracking-wider">
               <span className="flex items-center gap-1.5 text-white font-semibold">
@@ -226,7 +229,7 @@ export function AgentChatbotVisual() {
             </div>
           </div>
 
-          {/* Agent Structured Response */}
+          {/* Agent Structured Response Card */}
           <div className="rounded-xl bg-[#0E1420] border border-white/15 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -246,7 +249,7 @@ export function AgentChatbotVisual() {
               {scenario.summary}
             </p>
 
-            {/* Code Diff Card */}
+            {/* Code Snippet Card */}
             <div className="rounded-lg bg-black/40 border border-white/10 overflow-hidden font-mono">
               <div className="px-3 py-1.5 bg-white/[0.03] border-b border-white/10 flex items-center justify-between text-[10px] text-slate-400">
                 <span className="flex items-center gap-1.5 text-slate-200">
@@ -263,7 +266,7 @@ export function AgentChatbotVisual() {
                       line.startsWith("+")
                         ? "text-white font-semibold"
                         : line.startsWith("!")
-                          ? "text-slate-300"
+                          ? "text-slate-300 font-medium"
                           : "text-slate-400"
                     }
                   >
@@ -354,235 +357,362 @@ export function AgentChatbotVisual() {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: SVG LangGraph State Machine with Dotted Wireframe Connectors (Span 5) */}
-        <div className="lg:col-span-5 p-4 sm:p-6 bg-[#0D121D] flex flex-col justify-between gap-5 relative bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:20px_20px]">
+        {/* RIGHT COLUMN: REVAMPED LANGGRAPH ORCHESTRATION TOPOLOGY (Span 6) */}
+        <div className="lg:col-span-6 p-4 sm:p-6 bg-[#0D121D] flex flex-col justify-between gap-5 relative bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:24px_24px]">
+          
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-slate-400" />
-                LangGraph Orchestration Topology
-              </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400 border border-white/10">
-                Live State
+            {/* Header with Interactive Guide */}
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <Workflow className="w-4 h-4 text-white" />
+                <span className="font-mono text-xs font-bold uppercase tracking-wider text-white">
+                  LANGGRAPH STATE MACHINE TOPOLOGY
+                </span>
+              </div>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-white border border-white/15">
+                Click node to switch flow
               </span>
             </div>
 
-            {/* Custom SVG State Diagram with Dotted Wireframes */}
-            <svg
-              viewBox="0 0 380 280"
-              className="w-full h-auto rounded-xl bg-[#090D14] border border-white/10 p-2 shadow-inner"
-              role="img"
-              aria-label="TraceIQ LangGraph state machine connecting Supervisor, Code Explorer, Verify Implementation, Pre-Review, HITL Gate, and PR Drafter"
-            >
-              <defs>
-                <marker
-                  id="lg-arrow-active"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
+            {/* Revamped Spacious SVG State Machine Diagram */}
+            <div className="rounded-xl bg-[#090D14] border border-white/10 p-3 shadow-inner overflow-hidden">
+              <svg
+                viewBox="0 0 520 350"
+                className="w-full h-auto select-none"
+                role="img"
+                aria-label="TraceIQ LangGraph state machine topology"
+              >
+                <defs>
+                  {/* Active and Muted Arrow Markers */}
+                  <marker
+                    id="lg-arrow-active"
+                    viewBox="0 0 10 10"
+                    refX="7"
+                    refY="5"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#FFFFFF" />
+                  </marker>
+                  <marker
+                    id="lg-arrow-muted"
+                    viewBox="0 0 10 10"
+                    refX="7"
+                    refY="5"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#64748B" />
+                  </marker>
+                </defs>
+
+                {/* Flow Stage Watermark Lanes */}
+                <text x="14" y="22" fill="rgba(255,255,255,0.2)" fontSize="8.5" fontFamily="monospace" fontWeight="bold">
+                  STAGE 01 // ROUTING
+                </text>
+                <text x="14" y="98" fill="rgba(255,255,255,0.2)" fontSize="8.5" fontFamily="monospace" fontWeight="bold">
+                  STAGE 02 // SUBGRAPHS
+                </text>
+                <text x="14" y="202" fill="rgba(255,255,255,0.2)" fontSize="8.5" fontFamily="monospace" fontWeight="bold">
+                  STAGE 03 // CHECKPOINTS
+                </text>
+
+                {/* Dotted Wireframe Connecting Paths */}
+                {/* 1. Supervisor to Code Explorer */}
+                <path
+                  d="M 210 56 C 210 78, 95 72, 95 106"
+                  fill="none"
+                  stroke={activeGraphNode === "code_explorer" ? "#FFFFFF" : "rgba(255,255,255,0.18)"}
+                  strokeWidth={activeGraphNode === "code_explorer" ? "2" : "1.25"}
+                  strokeDasharray="4 4"
+                  markerEnd={activeGraphNode === "code_explorer" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
+                  className="transition-all duration-200"
+                />
+
+                {/* 2. Supervisor to Verify Impl */}
+                <path
+                  d="M 260 56 L 260 106"
+                  fill="none"
+                  stroke={activeGraphNode === "verify_implementation" ? "#FFFFFF" : "rgba(255,255,255,0.18)"}
+                  strokeWidth={activeGraphNode === "verify_implementation" ? "2" : "1.25"}
+                  strokeDasharray="4 4"
+                  markerEnd={activeGraphNode === "verify_implementation" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
+                  className="transition-all duration-200"
+                />
+
+                {/* 3. Supervisor to Pre-Review */}
+                <path
+                  d="M 310 56 C 310 78, 425 72, 425 106"
+                  fill="none"
+                  stroke={
+                    activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
+                      ? "#FFFFFF"
+                      : "rgba(255,255,255,0.18)"
+                  }
+                  strokeWidth={
+                    activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
+                      ? "2"
+                      : "1.25"
+                  }
+                  strokeDasharray="4 4"
+                  markerEnd={
+                    activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
+                      ? "url(#lg-arrow-active)"
+                      : "url(#lg-arrow-muted)"
+                  }
+                  className="transition-all duration-200"
+                />
+
+                {/* 4. Code Explorer to HITL Checkpoint */}
+                <path
+                  d="M 95 166 C 95 186, 210 180, 210 206"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.18)"
+                  strokeWidth="1.25"
+                  strokeDasharray="4 4"
+                  markerEnd="url(#lg-arrow-muted)"
+                />
+
+                {/* 5. Verify Impl to HITL Checkpoint */}
+                <path
+                  d="M 260 166 L 260 206"
+                  fill="none"
+                  stroke={activeGraphNode === "verify_implementation" ? "#FFFFFF" : "rgba(255,255,255,0.18)"}
+                  strokeWidth={activeGraphNode === "verify_implementation" ? "2" : "1.25"}
+                  strokeDasharray="4 4"
+                  markerEnd={activeGraphNode === "verify_implementation" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
+                />
+
+                {/* 6. Pre-Review to HITL Checkpoint */}
+                <path
+                  d="M 425 166 C 425 186, 310 180, 310 206"
+                  fill="none"
+                  stroke={
+                    activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
+                      ? "#FFFFFF"
+                      : "rgba(255,255,255,0.18)"
+                  }
+                  strokeWidth={
+                    activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
+                      ? "2"
+                      : "1.25"
+                  }
+                  strokeDasharray="4 4"
+                  markerEnd={
+                    activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
+                      ? "url(#lg-arrow-active)"
+                      : "url(#lg-arrow-muted)"
+                  }
+                />
+
+                {/* 7. HITL Gate to PR Drafter */}
+                <path
+                  d="M 260 262 L 260 286"
+                  fill="none"
+                  stroke={activeGraphNode === "pr_drafter" ? "#FFFFFF" : "rgba(255,255,255,0.18)"}
+                  strokeWidth={activeGraphNode === "pr_drafter" ? "2" : "1.25"}
+                  strokeDasharray="4 4"
+                  markerEnd={activeGraphNode === "pr_drafter" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
+                />
+
+                {/* NODE 1: Supervisor Router (Root) */}
+                <g
+                  transform="translate(170, 10)"
+                  onClick={() => handleSelectScenario("verify")}
+                  className="cursor-pointer group"
                 >
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#FFFFFF" />
-                </marker>
-                <marker
-                  id="lg-arrow-muted"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
+                  <rect
+                    width="180"
+                    height="46"
+                    rx="8"
+                    fill="#111726"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.5"
+                    className="group-hover:stroke-white transition-all"
+                  />
+                  <rect x="144" y="6" width="28" height="14" rx="3" fill="rgba(255,255,255,0.1)" />
+                  <text x="158" y="16" textAnchor="middle" fill="#FFFFFF" fontSize="8" fontFamily="monospace" fontWeight="bold">
+                    ROOT
+                  </text>
+                  <text x="80" y="21" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
+                    Supervisor Router
+                  </text>
+                  <text x="80" y="36" textAnchor="middle" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                    Intent &amp; @Mention Resolver
+                  </text>
+                </g>
+
+                {/* NODE 2: Code Explorer */}
+                <g
+                  transform="translate(20, 106)"
+                  onClick={() => handleSelectScenario("mention")}
+                  className="cursor-pointer group"
                 >
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#64748B" />
-                </marker>
-              </defs>
+                  <rect
+                    width="150"
+                    height="60"
+                    rx="8"
+                    fill={activeGraphNode === "code_explorer" ? "#161E2E" : "#0E1420"}
+                    stroke={activeGraphNode === "code_explorer" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
+                    strokeWidth={activeGraphNode === "code_explorer" ? "1.75" : "1"}
+                    className="group-hover:stroke-white transition-all"
+                  />
+                  <text x="75" y="24" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
+                    Code Explorer
+                  </text>
+                  <text x="75" y="39" textAnchor="middle" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                    Hybrid RRF Search
+                  </text>
+                  <text x="75" y="51" textAnchor="middle" fill={activeGraphNode === "code_explorer" ? "#FFFFFF" : "#64748B"} fontSize="8.5" fontFamily="monospace">
+                    {activeGraphNode === "code_explorer" ? "● ACTIVE SUBGRAPH" : "k=60 Search"}
+                  </text>
+                </g>
 
-              {/* Dotted Wireframe Edges */}
-              <path
-                d="M 190 52 L 85 96"
-                stroke={activeGraphNode === "code_explorer" ? "#FFFFFF" : "rgba(255,255,255,0.2)"}
-                strokeWidth={activeGraphNode === "code_explorer" ? "2" : "1.25"}
-                strokeDasharray="4 4"
-                fill="none"
-                markerEnd={activeGraphNode === "code_explorer" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
-              />
-              <path
-                d="M 190 52 L 190 96"
-                stroke={activeGraphNode === "verify_implementation" ? "#FFFFFF" : "rgba(255,255,255,0.2)"}
-                strokeWidth={activeGraphNode === "verify_implementation" ? "2" : "1.25"}
-                strokeDasharray="4 4"
-                fill="none"
-                markerEnd={activeGraphNode === "verify_implementation" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
-              />
-              <path
-                d="M 190 52 L 295 96"
-                stroke={
-                  activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
-                    ? "#FFFFFF"
-                    : "rgba(255,255,255,0.2)"
-                }
-                strokeWidth={
-                  activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
-                    ? "2"
-                    : "1.25"
-                }
-                strokeDasharray="4 4"
-                fill="none"
-                markerEnd={
-                  activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
-                    ? "url(#lg-arrow-active)"
-                    : "url(#lg-arrow-muted)"
-                }
-              />
-              <path
-                d="M 295 138 L 235 178"
-                stroke={
-                  activeGraphNode === "hitl_pre_review" || activeGraphNode === "pr_drafter"
-                    ? "#FFFFFF"
-                    : "rgba(255,255,255,0.2)"
-                }
-                strokeWidth="1.5"
-                strokeDasharray="4 4"
-                fill="none"
-                markerEnd="url(#lg-arrow-muted)"
-              />
-              <path
-                d="M 85 138 L 145 178"
-                stroke="rgba(255,255,255,0.2)"
-                strokeWidth="1.25"
-                strokeDasharray="4 4"
-                fill="none"
-                markerEnd="url(#lg-arrow-muted)"
-              />
-              <path
-                d="M 190 218 L 190 236"
-                stroke={activeGraphNode === "pr_drafter" ? "#FFFFFF" : "rgba(255,255,255,0.2)"}
-                strokeWidth={activeGraphNode === "pr_drafter" ? "2" : "1.25"}
-                strokeDasharray="4 4"
-                fill="none"
-                markerEnd={activeGraphNode === "pr_drafter" ? "url(#lg-arrow-active)" : "url(#lg-arrow-muted)"}
-              />
+                {/* NODE 3: Verify Implementation */}
+                <g
+                  transform="translate(185, 106)"
+                  onClick={() => handleSelectScenario("verify")}
+                  className="cursor-pointer group"
+                >
+                  <rect
+                    width="150"
+                    height="60"
+                    rx="8"
+                    fill={activeGraphNode === "verify_implementation" ? "#161E2E" : "#0E1420"}
+                    stroke={activeGraphNode === "verify_implementation" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
+                    strokeWidth={activeGraphNode === "verify_implementation" ? "1.75" : "1"}
+                    className="group-hover:stroke-white transition-all"
+                  />
+                  <text x="75" y="24" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
+                    Verify Impl
+                  </text>
+                  <text x="75" y="39" textAnchor="middle" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                    Live PR Diff &amp; AST
+                  </text>
+                  <text x="75" y="51" textAnchor="middle" fill={activeGraphNode === "verify_implementation" ? "#FFFFFF" : "#64748B"} fontSize="8.5" fontFamily="monospace">
+                    {activeGraphNode === "verify_implementation" ? "● ACTIVE SUBGRAPH" : "2-Hop Audit"}
+                  </text>
+                </g>
 
-              {/* Supervisor Node */}
-              <g transform="translate(115, 14)">
-                <rect width="150" height="38" rx="8" fill="#111726" stroke="#FFFFFF" strokeWidth="1.25" />
-                <text x="75" y="18" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
-                  Supervisor Router
-                </text>
-                <text x="75" y="31" textAnchor="middle" fill="#94A3B8" fontSize="9" fontFamily="monospace">
-                  Intent + @Mention Resolve
-                </text>
-              </g>
+                {/* NODE 4: Pre-Review Audit */}
+                <g
+                  transform="translate(350, 106)"
+                  onClick={() => handleSelectScenario("hitl")}
+                  className="cursor-pointer group"
+                >
+                  <rect
+                    width="150"
+                    height="60"
+                    rx="8"
+                    fill={activeGraphNode === "hitl_pre_review" ? "#161E2E" : "#0E1420"}
+                    stroke={activeGraphNode === "hitl_pre_review" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
+                    strokeWidth={activeGraphNode === "hitl_pre_review" ? "1.75" : "1"}
+                    className="group-hover:stroke-white transition-all"
+                  />
+                  <text x="75" y="24" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
+                    Pre-Review
+                  </text>
+                  <text x="75" y="39" textAnchor="middle" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                    Test Gap Audit
+                  </text>
+                  <text x="75" y="51" textAnchor="middle" fill={activeGraphNode === "hitl_pre_review" ? "#FFFFFF" : "#64748B"} fontSize="8.5" fontFamily="monospace">
+                    {activeGraphNode === "hitl_pre_review" ? "● CHECKPOINT PAUSED" : "Coverage Audit"}
+                  </text>
+                </g>
 
-              {/* Code Explorer Node */}
-              <g transform="translate(20, 98)">
-                <rect
-                  width="115"
-                  height="40"
-                  rx="8"
-                  fill={activeGraphNode === "code_explorer" ? "#161E2E" : "#0E1420"}
-                  stroke={activeGraphNode === "code_explorer" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
-                  strokeWidth={activeGraphNode === "code_explorer" ? "1.75" : "1"}
-                />
-                <text x="57.5" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700" fontFamily="monospace">
-                  Code Explorer
-                </text>
-                <text x="57.5" y="32" textAnchor="middle" fill="#94A3B8" fontSize="8.5" fontFamily="monospace">
-                  Hybrid RRF Search
-                </text>
-              </g>
+                {/* NODE 5: HITL Approval Gate */}
+                <g
+                  transform="translate(155, 206)"
+                  onClick={() => handleSelectScenario("hitl")}
+                  className="cursor-pointer group"
+                >
+                  <rect
+                    width="210"
+                    height="56"
+                    rx="8"
+                    fill={activeGraphNode === "hitl_pre_review" ? "#1A1726" : "#0E1420"}
+                    stroke={activeGraphNode === "hitl_pre_review" ? "#FFFFFF" : "rgba(255,255,255,0.18)"}
+                    strokeWidth={activeGraphNode === "hitl_pre_review" ? "1.75" : "1"}
+                    className="group-hover:stroke-white transition-all"
+                  />
+                  <text x="105" y="24" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
+                    HITL Approval Gate
+                  </text>
+                  <text x="105" y="39" textAnchor="middle" fill="#94A3B8" fontSize="9" fontFamily="monospace">
+                    Pause / Resume Checkpoint Gate
+                  </text>
+                  <text x="105" y="49" textAnchor="middle" fill={activeGraphNode === "hitl_pre_review" ? "#FFFFFF" : "#64748B"} fontSize="8" fontFamily="monospace">
+                    Single-Use Redis Mutex (300s TTL)
+                  </text>
+                </g>
 
-              {/* Verify Implementation Node */}
-              <g transform="translate(142, 98)">
-                <rect
-                  width="102"
-                  height="40"
-                  rx="8"
-                  fill={activeGraphNode === "verify_implementation" ? "#161E2E" : "#0E1420"}
-                  stroke={activeGraphNode === "verify_implementation" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
-                  strokeWidth={activeGraphNode === "verify_implementation" ? "1.75" : "1"}
-                />
-                <text x="51" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700" fontFamily="monospace">
-                  Verify Impl
-                </text>
-                <text x="51" y="32" textAnchor="middle" fill="#94A3B8" fontSize="8.5" fontFamily="monospace">
-                  Live GitHub PR Diff
-                </text>
-              </g>
-
-              {/* Pre-Review Node */}
-              <g transform="translate(252, 98)">
-                <rect
-                  width="108"
-                  height="40"
-                  rx="8"
-                  fill={activeGraphNode === "hitl_pre_review" ? "#161E2E" : "#0E1420"}
-                  stroke={activeGraphNode === "hitl_pre_review" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
-                  strokeWidth={activeGraphNode === "hitl_pre_review" ? "1.75" : "1"}
-                />
-                <text x="54" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700" fontFamily="monospace">
-                  Pre-Review
-                </text>
-                <text x="54" y="32" textAnchor="middle" fill="#94A3B8" fontSize="8.5" fontFamily="monospace">
-                  Test Gap Audit
-                </text>
-              </g>
-
-              {/* HITL Checkpoint Node */}
-              <g transform="translate(115, 178)">
-                <rect
-                  width="150"
-                  height="40"
-                  rx="8"
-                  fill={activeGraphNode === "hitl_pre_review" ? "#161E2E" : "#0E1420"}
-                  stroke={activeGraphNode === "hitl_pre_review" ? "#FFFFFF" : "rgba(255,255,255,0.2)"}
-                  strokeWidth={activeGraphNode === "hitl_pre_review" ? "1.75" : "1"}
-                />
-                <text x="75" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700" fontFamily="monospace">
-                  HITL Approval Gate
-                </text>
-                <text x="75" y="32" textAnchor="middle" fill="#94A3B8" fontSize="8.5" fontFamily="monospace">
-                  Pause / Resume Checkpoint
-                </text>
-              </g>
-
-              {/* PR Drafter Node */}
-              <g transform="translate(115, 236)">
-                <rect
-                  width="150"
-                  height="34"
-                  rx="8"
-                  fill={activeGraphNode === "pr_drafter" ? "#161E2E" : "#0E1420"}
-                  stroke={activeGraphNode === "pr_drafter" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
-                  strokeWidth={activeGraphNode === "pr_drafter" ? "1.75" : "1"}
-                />
-                <text x="75" y="21" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700" fontFamily="monospace">
-                  PR Drafter &amp; Export
-                </text>
-              </g>
-            </svg>
+                {/* NODE 6: PR Drafter & Delivery */}
+                <g
+                  transform="translate(155, 286)"
+                  onClick={() => {
+                    handleSelectScenario("hitl");
+                    setApprovalState("approved");
+                  }}
+                  className="cursor-pointer group"
+                >
+                  <rect
+                    width="210"
+                    height="44"
+                    rx="8"
+                    fill={activeGraphNode === "pr_drafter" ? "#161E2E" : "#0E1420"}
+                    stroke={activeGraphNode === "pr_drafter" ? "#FFFFFF" : "rgba(255,255,255,0.15)"}
+                    strokeWidth={activeGraphNode === "pr_drafter" ? "1.75" : "1"}
+                    className="group-hover:stroke-white transition-all"
+                  />
+                  <text x="105" y="22" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700" fontFamily="monospace">
+                    PR Drafter &amp; Delivery
+                  </text>
+                  <text x="105" y="35" textAnchor="middle" fill="#94A3B8" fontSize="8.5" fontFamily="monospace">
+                    Check Run Annotation &amp; Inline Comments
+                  </text>
+                </g>
+              </svg>
+            </div>
           </div>
 
-          {/* Multi-Provider Failover Pool Status */}
+          {/* Integrated Multi-Provider Cluster Telemetry */}
           <div className="rounded-xl bg-[#090D14] border border-white/10 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400">
-              <span className="font-bold text-white">Multi-Provider Failover Pool</span>
+              <span className="font-bold text-white flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-slate-400" />
+                Multi-Provider Failover Cluster
+              </span>
               <span className="text-slate-400">/api/v1/health/ai</span>
             </div>
+
             <div className="grid grid-cols-3 gap-2 font-mono text-[10px]">
-              <div className="p-2.5 rounded-lg bg-[#0E1420] border border-white/10">
-                <div className="text-white font-bold">Gemini</div>
-                <div className="text-slate-400 mt-0.5">Primary Active</div>
+              <div className="p-2.5 rounded-lg bg-[#0E1420] border border-white/10 space-y-0.5">
+                <div className="text-white font-bold flex items-center justify-between">
+                  <span>Gemini</span>
+                  <span className="text-[9px] text-slate-400">420ms</span>
+                </div>
+                <div className="text-slate-400 text-[10px]">Primary Active</div>
+                <div className="text-[9px] text-slate-500 truncate">gemini-3.5-flash-lite</div>
               </div>
-              <div className="p-2.5 rounded-lg bg-[#0E1420] border border-white/10">
-                <div className="text-white font-bold">Groq</div>
-                <div className="text-slate-400 mt-0.5">Round-Robin</div>
+
+              <div className="p-2.5 rounded-lg bg-[#0E1420] border border-white/10 space-y-0.5">
+                <div className="text-white font-bold flex items-center justify-between">
+                  <span>Groq</span>
+                  <span className="text-[9px] text-slate-400">310ms</span>
+                </div>
+                <div className="text-slate-400 text-[10px]">Round-Robin</div>
+                <div className="text-[9px] text-slate-500 truncate">llama-3.3-70b</div>
               </div>
-              <div className="p-2.5 rounded-lg bg-[#0E1420] border border-white/10">
-                <div className="text-white font-bold">OpenCode</div>
-                <div className="text-slate-400 mt-0.5">Instant Failover</div>
+
+              <div className="p-2.5 rounded-lg bg-[#0E1420] border border-white/10 space-y-0.5">
+                <div className="text-white font-bold flex items-center justify-between">
+                  <span>OpenCode</span>
+                  <span className="text-[9px] text-slate-400">480ms</span>
+                </div>
+                <div className="text-slate-400 text-[10px]">Failover Pool</div>
+                <div className="text-[9px] text-slate-500 truncate">qwen-coder</div>
               </div>
             </div>
           </div>

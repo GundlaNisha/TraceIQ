@@ -130,12 +130,12 @@ interface Props {
 
 export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Props) {
   return (
-    <aside className="w-64 lg:w-72 shrink-0 border-r border-[#1B2A4A]/10 bg-white/70 backdrop-blur-md p-5 hidden lg:flex flex-col gap-6 sticky top-16 h-[calc(100vh-64px)] overflow-y-auto">
+    <aside className="w-72 lg:w-80 xl:w-[320px] shrink-0 border-r border-[#1B2A4A]/10 bg-white/70 backdrop-blur-md px-4 py-5 hidden lg:flex flex-col gap-6 sticky top-16 h-[calc(100vh-64px)] overflow-y-auto">
       
       {/* Quick Search Button */}
       <button
         onClick={onOpenSearch}
-        className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8F6F2] hover:bg-slate-100 border border-[#1B2A4A]/10 text-xs text-muted hover:text-foreground transition-all shadow-2xs group"
+        className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8F6F2] hover:bg-slate-100 border border-[#1B2A4A]/10 text-xs text-muted hover:text-foreground transition-all shadow-2xs group cursor-pointer"
       >
         <span className="flex items-center gap-2.5">
           <Search className="w-4 h-4 text-muted-foreground group-hover:text-foreground" />
@@ -160,13 +160,13 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
                   <button
                     key={item.id}
                     onClick={() => onSelectSection(item.id)}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all text-left ${
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                       isActive
                         ? "bg-accent text-white font-semibold shadow-xs"
                         : "text-[#111111] hover:bg-[#F8F6F2] hover:text-[#1B2A4A]"
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 truncate">
+                    <span className="flex items-center gap-2.5 min-w-0">
                       <span className={isActive ? "text-white" : "text-muted"}>
                         {item.icon}
                       </span>
@@ -175,7 +175,7 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
 
                     {item.badge && (
                       <span
-                        className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                        className={`shrink-0 ml-2 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
                           isActive
                             ? "bg-white/20 text-white"
                             : "bg-[#1B2A4A]/10 text-[#1B2A4A]"

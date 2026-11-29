@@ -26,7 +26,7 @@ export function DocsNav({ onOpenSearch, activeSection, onSelectSection }: Props)
 
   return (
     <header className="sticky top-0 z-40 w-full bg-[#F8F6F2]/90 backdrop-blur-md border-b border-[#1B2A4A]/10 h-16 flex items-center">
-      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+      <div className="w-full max-w-[1536px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
         
         {/* Brand & Docs Badge */}
         <div className="flex items-center gap-4">
@@ -131,18 +131,20 @@ export function DocsNav({ onOpenSearch, activeSection, onSelectSection }: Props)
                         onSelectSection(item.id);
                         setMobileDrawerOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-left ${
+                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-left cursor-pointer ${
                         activeSection === item.id
                           ? "bg-accent text-white font-semibold"
                           : "text-[#111111] hover:bg-[#F8F6F2]"
                       }`}
                     >
-                      <span className="flex items-center gap-2">
+                      <span className="flex items-center gap-2.5 min-w-0">
                         {item.icon}
-                        <span>{item.label}</span>
+                        <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge && (
-                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/20">
+                        <span className={`shrink-0 ml-2 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                          activeSection === item.id ? "bg-white/20 text-white" : "bg-[#1B2A4A]/10 text-[#1B2A4A]"
+                        }`}>
                           {item.badge}
                         </span>
                       )}

@@ -7,7 +7,8 @@ from uuid import uuid4
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
-from starlette.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+import pytest
 
 from app.core.config import settings
 from app.db.session import get_db
@@ -51,7 +52,8 @@ class _FakeConsentDB:
         return None
 
 
-def test_full_mounted_fastapi_mcp_oauth_pkce_consent_tool_and_revoke_flow(monkeypatch) -> None:
+@pytest.mark.anyio
+async def test_full_mounted_fastapi_mcp_oauth_pkce_consent_tool_and_revoke_flow(monkeypatch) -> None:
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private_pem = private_key.private_bytes(
         serialization.Encoding.PEM,
@@ -110,176 +112,179 @@ def test_full_mounted_fastapi_mcp_oauth_pkce_consent_tool_and_revoke_flow(monkey
 
     mounted_app.dependency_overrides[get_db] = override_get_db
 
-    with TestClient(mounted_app, base_url="http://localhost:8000") as client:
-        # 1. Discovery metadata & JWKS
-        prm_root = client.get("/.well-known/oauth-protected-resource")
-        assert prm_root.status_code == 200
-        assert prm_root.json()["resource"] == "http://localhost:8000/mcp"
+    async with mounted_app.router.lifespan_context(mounted_app):
+        async with AsyncClient(
+            transport=ASGITransport(app=mounted_app), base_url="http://localhost:8000"
+        ) as client:
+            # 1. Discovery metadata & JWKS
+            prm_root = await client.get("/.well-known/oauth-protected-resource")
+            assert prm_root.status_code == 200
+            assert prm_root.json()["resource"] == "http://localhost:8000/mcp"
 
-        prm_mcp = client.get("/.well-known/oauth-protected-resource/mcp")
-        assert prm_mcp.status_code == 200
+            prm_mcp = await client.get("/.well-known/oauth-protected-resource/mcp")
+            assert prm_mcp.status_code == 200
 
-        asm = client.get("/.well-known/oauth-authorization-server")
-        assert asm.status_code == 200
-        assert asm.json()["code_challenge_methods_supported"] == ["S256"]
+            asm = await client.get("/.well-known/oauth-authorization-server")
+            assert asm.status_code == 200
+            assert asm.json()["code_challenge_methods_supported"] == ["S256"]
 
-        jwks = client.get("/.well-known/jwks.json")
-        assert jwks.status_code == 200
-        assert jwks.json()["keys"][0]["kid"] == "e2e-key-1"
+            jwks = await client.get("/.well-known/jwks.json")
+            assert jwks.status_code == 200
+            assert jwks.json()["keys"][0]["kid"] == "e2e-key-1"
 
-        # 2. Dynamic Client Registration
-        redirect_uri = "http://127.0.0.1:49152/callback"
-        reg = client.post(
-            "/register",
-            json={
-                "client_name": "TraceIQ E2E MCP Client",
-                "redirect_uris": [redirect_uri],
-                "response_types": ["code"],
-                "grant_types": ["authorization_code", "refresh_token"],
-                "token_endpoint_auth_method": "none",
-                "scope": "read write",
-            },
-        )
-        assert reg.status_code == 201
-        client_id = reg.json()["client_id"]
-
-        # 3. Authorization request -> Frontend Consent UI redirect
-        verifier = "verifier-" + ("a" * 40)
-        challenge = (
-            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
-            .decode("ascii")
-            .rstrip("=")
-        )
-        auth_res = client.get(
-            "/authorize",
-            params={
-                "response_type": "code",
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "state": "state-xyz",
-                "scope": "read write",
-                "resource": "http://localhost:8000/mcp",
-            },
-            follow_redirects=False,
-        )
-        assert auth_res.status_code in (302, 303, 307)
-        consent_location = urlsplit(auth_res.headers["location"])
-        assert consent_location.path == "/mcp/authorize"
-        request_id = parse_qs(consent_location.query)["request_id"][0]
-
-        # 4. Consent UI metadata lookup + approval
-        req_info = client.get(
-            f"/oauth/authorize/requests/{request_id}",
-            headers={"Authorization": "Bearer clerk-jwt"},
-        )
-        assert req_info.status_code == 200
-        assert req_info.json()["workspaces"][0]["id"] == str(workspace_id)
-
-        consent_done = client.post(
-            "/oauth/authorize/complete",
-            headers={"Authorization": "Bearer clerk-jwt"},
-            json={"request_id": request_id, "workspace_id": str(workspace_id), "approved": True},
-        )
-        assert consent_done.status_code == 200
-        callback_url = urlsplit(consent_done.json()["redirect_url"])
-        callback_query = parse_qs(callback_url.query)
-        assert callback_query["state"] == ["state-xyz"]
-        auth_code = callback_query["code"][0]
-
-        # 5. Token exchange with PKCE verifier
-        tok = client.post(
-            "/token",
-            data={
-                "grant_type": "authorization_code",
-                "code": auth_code,
-                "redirect_uri": redirect_uri,
-                "client_id": client_id,
-                "code_verifier": verifier,
-                "resource": "http://localhost:8000/mcp",
-            },
-        )
-        assert tok.status_code == 200
-        access_token = tok.json()["access_token"]
-        refresh_token = tok.json()["refresh_token"]
-
-        # 6. /mcp unauthenticated & disallowed Origin rejections
-        unauth = client.post(
-            "/mcp",
-            headers={"Accept": "application/json, text/event-stream"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
-        )
-        assert unauth.status_code == 401
-
-        bad_origin = client.post(
-            "/mcp",
-            headers={
-                "Origin": "https://attacker.example",
-                "Authorization": f"Bearer {access_token}",
-                "Accept": "application/json, text/event-stream",
-            },
-            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
-        )
-        assert bad_origin.status_code == 403
-
-        # 7. Authenticated /mcp JSON-RPC initialize & tools/list
-        headers = {
-            "Authorization": f"Bearer {access_token}",
-            "Origin": "http://localhost:3000",
-            "Accept": "application/json, text/event-stream",
-        }
-        init_res = client.post(
-            "/mcp",
-            headers=headers,
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-03-26",
-                    "capabilities": {},
-                    "clientInfo": {"name": "e2e-test", "version": "1.0.0"},
+            # 2. Dynamic Client Registration
+            redirect_uri = "http://127.0.0.1:49152/callback"
+            reg = await client.post(
+                "/register",
+                json={
+                    "client_name": "TraceIQ E2E MCP Client",
+                    "redirect_uris": [redirect_uri],
+                    "response_types": ["code"],
+                    "grant_types": ["authorization_code", "refresh_token"],
+                    "token_endpoint_auth_method": "none",
+                    "scope": "read write",
                 },
-            },
-        )
-        assert init_res.status_code == 200
+            )
+            assert reg.status_code == 201
+            client_id = reg.json()["client_id"]
 
-        tools_res = client.post(
-            "/mcp",
-            headers=headers,
-            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        )
-        assert tools_res.status_code == 200
-        assert "trigger_impact_analysis" in tools_res.text
-        assert "get_workspace_job_status" in tools_res.text
+            # 3. Authorization request -> Frontend Consent UI redirect
+            verifier = "verifier-" + ("a" * 40)
+            challenge = (
+                base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+                .decode("ascii")
+                .rstrip("=")
+            )
+            auth_res = await client.get(
+                "/authorize",
+                params={
+                    "response_type": "code",
+                    "client_id": client_id,
+                    "redirect_uri": redirect_uri,
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                    "state": "state-xyz",
+                    "scope": "read write",
+                    "resource": "http://localhost:8000/mcp",
+                },
+                follow_redirects=False,
+            )
+            assert auth_res.status_code in (302, 303, 307)
+            consent_location = urlsplit(auth_res.headers["location"])
+            assert consent_location.path == "/mcp/authorize"
+            request_id = parse_qs(consent_location.query)["request_id"][0]
 
-        # 8. Revocation blocks both bearer /mcp calls and refresh attempts
-        rev = client.post(
-            "/revoke",
-            data={
-                "token": access_token,
-                "token_type_hint": "access_token",
-                "client_id": client_id,
-                "client_secret": "",
-            },
-        )
-        assert rev.status_code == 200
+            # 4. Consent UI metadata lookup + approval
+            req_info = await client.get(
+                f"/oauth/authorize/requests/{request_id}",
+                headers={"Authorization": "Bearer clerk-jwt"},
+            )
+            assert req_info.status_code == 200
+            assert req_info.json()["workspaces"][0]["id"] == str(workspace_id)
 
-        after_revoke = client.post(
-            "/mcp",
-            headers=headers,
-            json={"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}},
-        )
-        assert after_revoke.status_code == 401
+            consent_done = await client.post(
+                "/oauth/authorize/complete",
+                headers={"Authorization": "Bearer clerk-jwt"},
+                json={"request_id": request_id, "workspace_id": str(workspace_id), "approved": True},
+            )
+            assert consent_done.status_code == 200
+            callback_url = urlsplit(consent_done.json()["redirect_url"])
+            callback_query = parse_qs(callback_url.query)
+            assert callback_query["state"] == ["state-xyz"]
+            auth_code = callback_query["code"][0]
 
-        refresh_after_revoke = client.post(
-            "/token",
-            data={
-                "grant_type": "refresh_token",
-                "refresh_token": refresh_token,
-                "client_id": client_id,
-                "resource": "http://localhost:8000/mcp",
-            },
-        )
-        assert refresh_after_revoke.status_code == 400
+            # 5. Token exchange with PKCE verifier
+            tok = await client.post(
+                "/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "code": auth_code,
+                    "redirect_uri": redirect_uri,
+                    "client_id": client_id,
+                    "code_verifier": verifier,
+                    "resource": "http://localhost:8000/mcp",
+                },
+            )
+            assert tok.status_code == 200
+            access_token = tok.json()["access_token"]
+            refresh_token = tok.json()["refresh_token"]
+
+            # 6. /mcp unauthenticated & disallowed Origin rejections
+            unauth = await client.post(
+                "/mcp",
+                headers={"Accept": "application/json, text/event-stream"},
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            )
+            assert unauth.status_code == 401
+
+            bad_origin = await client.post(
+                "/mcp",
+                headers={
+                    "Origin": "https://attacker.example",
+                    "Authorization": f"Bearer {access_token}",
+                    "Accept": "application/json, text/event-stream",
+                },
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            )
+            assert bad_origin.status_code == 403
+
+            # 7. Authenticated /mcp JSON-RPC initialize & tools/list
+            headers = {
+                "Authorization": f"Bearer {access_token}",
+                "Origin": "http://localhost:3000",
+                "Accept": "application/json, text/event-stream",
+            }
+            init_res = await client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-03-26",
+                        "capabilities": {},
+                        "clientInfo": {"name": "e2e-test", "version": "1.0.0"},
+                    },
+                },
+            )
+            assert init_res.status_code == 200
+
+            tools_res = await client.post(
+                "/mcp",
+                headers=headers,
+                json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+            )
+            assert tools_res.status_code == 200
+            assert "trigger_impact_analysis" in tools_res.text
+            assert "get_workspace_job_status" in tools_res.text
+
+            # 8. Revocation blocks both bearer /mcp calls and refresh attempts
+            rev = await client.post(
+                "/revoke",
+                data={
+                    "token": access_token,
+                    "token_type_hint": "access_token",
+                    "client_id": client_id,
+                    "client_secret": "",
+                },
+            )
+            assert rev.status_code == 200
+
+            after_revoke = await client.post(
+                "/mcp",
+                headers=headers,
+                json={"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}},
+            )
+            assert after_revoke.status_code == 401
+
+            refresh_after_revoke = await client.post(
+                "/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                    "client_id": client_id,
+                    "resource": "http://localhost:8000/mcp",
+                },
+            )
+            assert refresh_after_revoke.status_code == 400

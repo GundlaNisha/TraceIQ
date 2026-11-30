@@ -41,13 +41,15 @@ _START_TIME = time.time()
 mcp_server = create_mcp_server() if settings.mcp_server_enabled else None
 
 
-def _run_migrations() -> None:
+def _run_migrations(*, required: bool = False) -> None:
     try:
         alembic_cfg = Config("alembic.ini")
         command.upgrade(alembic_cfg, "head")
         logger.info("Alembic database migrations applied successfully.")
     except Exception as e:
-        logger.warning(f"Alembic auto-migration notice: {e}")
+        logger.warning("Alembic auto-migration failed (%s).", type(e).__name__)
+        if required:
+            raise
 
 
 from app.core.cache import cache
@@ -55,7 +57,12 @@ from app.core.cache import cache
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.database_url:
-        asyncio.create_task(asyncio.to_thread(_run_migrations))
+        if mcp_server is not None:
+            # Hosted MCP serves OAuth and tool requests immediately at startup.
+            # Wait for its persistence schema before accepting those requests.
+            await asyncio.to_thread(_run_migrations, required=True)
+        else:
+            asyncio.create_task(asyncio.to_thread(_run_migrations))
     try:
         if mcp_server is None:
             yield
@@ -66,7 +73,15 @@ async def lifespan(app: FastAPI):
         await cache.close()
 
 
-app = FastAPI(title="TraceIQ API", version="1.0.0", lifespan=lifespan)
+is_production = settings.environment.lower() == "production"
+app = FastAPI(
+    title="TraceIQ API",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url=None if is_production else "/docs",
+    redoc_url=None if is_production else "/redoc",
+    openapi_url=None if is_production else "/openapi.json",
+)
 
 raw_allowed = (
     settings.allowed_origins
@@ -76,39 +91,59 @@ raw_allowed = (
     else []
 )
 cors_origins = list(dict.fromkeys(
-    ["http://localhost:3000", "http://127.0.0.1:3000"]
-    + ([settings.frontend_url] if settings.frontend_url else [])
-    + raw_allowed
+    (["http://localhost:3000", "http://127.0.0.1:3000"] if not is_production else [])
+    + ([settings.frontend_url.rstrip("/")] if settings.frontend_url else [])
+    + [origin.rstrip("/") for origin in raw_allowed]
 ))
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|https://.*\.vercel\.app)$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    allow_private_network=True,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Accept", "Authorization", "Content-Type", "X-Workspace-Id"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if is_production:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    if (
+        request.url.path.startswith(("/api/", "/mcp", "/oauth/", "/.well-known/"))
+        or request.url.path in {"/authorize", "/register", "/token", "/revoke"}
+    ):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Ensure unhandled 500 exceptions still return CORS headers so browsers receive clear JSON errors."""
-    logger.exception(f"Unhandled exception on {request.method} {request.url.path}: {exc}")
+    logger.error(
+        "Unhandled exception on %s %s (%s)",
+        request.method,
+        request.url.path,
+        type(exc).__name__,
+    )
     origin = request.headers.get("origin")
     headers: dict[str, str] = {}
     if origin and (
-        origin in cors_origins
-        or any(origin.startswith(p) for p in ("http://localhost:", "http://127.0.0.1:", "https://"))
+        origin.rstrip("/") in cors_origins
     ):
         headers["Access-Control-Allow-Origin"] = origin
-        headers["Access-Control-Allow-Credentials"] = "true"
-        headers["Access-Control-Allow-Methods"] = "*"
-        headers["Access-Control-Allow-Headers"] = "*"
+        headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+        headers["Access-Control-Allow-Headers"] = "Accept, Authorization, Content-Type, X-Workspace-Id"
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": f"Internal server error: {exc!s}"},
+        content={"detail": "Internal server error"},
         headers=headers,
     )
 
@@ -139,7 +174,7 @@ async def mcp_protected_resource_metadata() -> dict[str, Any]:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     return {
         "resource": settings.mcp_resource_url,
-        "authorization_servers": [settings.mcp_oauth_issuer],
+        "authorization_servers": [settings.mcp_oauth_issuer.rstrip("/")],
         "scopes_supported": ["read", "write", "admin", "external"],
         "bearer_methods_supported": ["header"],
     }
@@ -152,28 +187,8 @@ if mcp_server is not None:
 async def root() -> dict[str, Any]:
     return {
         "name": "TraceIQ API",
-        "description": "Autonomous Code Impact Blast Radius Analysis, AST Code Graph Traversal & Automated PR Review Intelligence",
         "version": "1.0.0",
         "status": "operational",
-        "environment": settings.environment,
-        "docs_url": "/docs",
-        "redoc_url": "/redoc",
-        "openapi_url": "/openapi.json",
-        "health_check_url": "/health",
-        "endpoints": {
-            "health": "/health",
-            "api_health": "/api/v1/health",
-            "ai_health": "/api/v1/health/ai",
-            "liveness": "/api/v1/health/liveness",
-            "repositories": "/api/v1/repos",
-            "impact_analysis": "/api/v1/impact",
-            "pr_reviews": "/api/v1/pr-reviews",
-            "requirements": "/api/v1/requirements",
-            "traceability": "/api/v1/traceability",
-            "jira": "/api/v1/jira",
-            "workspaces": "/api/v1/workspaces",
-            "agent": "/api/v1/agent",
-        },
     }
 
 
@@ -188,7 +203,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
             await db.execute(text("SELECT 1"))
             services["database"] = "healthy"
         except Exception as e:
-            services["database"] = f"unhealthy: {e!s}"
+            services["database"] = "unhealthy"
             is_healthy = False
     else:
         services["database"] = "not_configured"
@@ -203,7 +218,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
             await r.aclose()
             services["redis"] = "healthy"
         except Exception as e:
-            services["redis"] = f"unhealthy: {e!s}"
+            services["redis"] = "unhealthy"
             if not getattr(settings, "celery_always_eager", False):
                 is_healthy = False
     else:
@@ -214,7 +229,6 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     return {
         "status": "healthy" if is_healthy else "degraded",
         "version": "1.0.0",
-        "environment": settings.environment,
         "uptime_seconds": uptime_seconds,
         "timestamp": datetime.now(UTC).isoformat(),
         "services": services,

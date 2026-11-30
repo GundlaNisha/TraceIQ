@@ -16,9 +16,9 @@ The backend for TraceIQ is a high-performance Python API built with FastAPI, Pos
    ```
 2. Set up your environment variables:
    ```bash
-   cp .env.example .env
+   cp .env.development.example .env
    ```
-   Fill in the required database, Redis, and OpenAI API keys in `.env`.
+   Fill in the required database, Redis, Clerk, and configured AI provider keys in `.env`.
 
 ## Database Migrations
 
@@ -124,6 +124,23 @@ uv run traceiq-mcp status
 **Hosted HTTP (`MCP Inspector` / remote OAuth clients):**
 
 Point the client at `<MCP_OAUTH_ISSUER>/mcp` (`https://api.example.com/mcp`); RFC 9728 (`/.well-known/oauth-protected-resource`), RFC 8414 (`/.well-known/oauth-authorization-server`), `/register`, `/authorize`, `/token`, and `/revoke` advertise dynamic client registration and PKCE `S256` consent via TraceIQ (`/mcp/authorize`).
+
+### Render hosted endpoint
+
+The Render blueprint enables hosted MCP and sets the TraceIQ Render issuer/resource URLs. On startup, the backend applies Alembic migrations before serving MCP requests; a PostgreSQL advisory lock serializes migrations if multiple instances start together. In the Render dashboard, provide PostgreSQL `DATABASE_URL`, Redis `REDIS_URL`, Clerk JWKS URL and issuer, Clerk secret and publishable keys, `CREDENTIAL_ENCRYPTION_KEY`, and `MCP_OAUTH_SIGNING_KEY`. Keep `FRONTEND_URL` pointed at the deployed TraceIQ frontend so OAuth consent opens in the correct app.
+
+Generate a Fernet-compatible encryption key and an RSA signing key locally, then store their outputs as Render secrets. Do not commit or share the private key:
+
+```bash
+cd backend
+uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+  | awk '{printf "%s\\n", $0}'
+```
+
+Paste the first command's output into `CREDENTIAL_ENCRYPTION_KEY` and the second command's output into `MCP_OAUTH_SIGNING_KEY`. Keep `MCP_OAUTH_SIGNING_KEY_ID` stable for that key; rotate the signing key and key ID together. Redeploy after setting the secrets.
+
+After deployment, check `https://traceiq-backend.onrender.com/.well-known/oauth-authorization-server`, `https://traceiq-backend.onrender.com/.well-known/oauth-protected-resource/mcp`, and `https://traceiq-backend.onrender.com/.well-known/jwks.json`. Add this remote server URL to an MCP client that supports OAuth: `https://traceiq-backend.onrender.com/mcp`. The client should open TraceIQ's consent page; select a workspace and approve only the scopes it needs. This hosted setup does not require installing TraceIQ or running a local MCP process.
 
 ### Automated Verification
 

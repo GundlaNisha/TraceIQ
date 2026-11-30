@@ -9,23 +9,25 @@ services:
     branch: main
     buildCommand: "pip install uv && uv sync --no-dev --frozen"
     startCommand: "uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT"
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/health/liveness
     autoDeploy: true
     envVars:
       - key: ENVIRONMENT
         value: production
       - key: MCP_SERVER_ENABLED
-        value: "false"
+        value: "true"
       - key: MCP_OAUTH_ISSUER
-        sync: false
+        value: "https://traceiq-backend.onrender.com"
       - key: MCP_OAUTH_JWKS_URL
-        sync: false
+        value: "https://traceiq-backend.onrender.com/.well-known/jwks.json"
       - key: MCP_OAUTH_SIGNING_KEY
         sync: false
       - key: MCP_OAUTH_SIGNING_KEY_ID
-        sync: false
+        value: "traceiq-prod-1"
       - key: MCP_RESOURCE_URL
-        sync: false
+        value: "https://traceiq-backend.onrender.com/mcp"
+      - key: MCP_ACCESS_TOKEN_TTL_SECONDS
+        value: "900"
       - key: CLERK_JWT_ISSUER
         sync: false
       - key: USE_CELERY
@@ -35,6 +37,8 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
+        sync: false
+      - key: CREDENTIAL_ENCRYPTION_KEY
         sync: false
       - key: OPENAI_API_KEY
         sync: false
@@ -67,6 +71,6 @@ services:
       - key: FRONTEND_URL
         value: "https://traceiqoffi.vercel.app"
       - key: ALLOWED_ORIGINS
-        value: "https://traceiqoffi.vercel.app,http://localhost:3000"
+        value: "https://traceiqoffi.vercel.app"
       - key: SNAPSHOT_DIR
         value: "data/snapshots"

@@ -5,7 +5,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp.server import MCPServer
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
-from starlette.testclient import TestClient
 
 from app.core.config import settings
 from app.main import app
@@ -13,6 +12,9 @@ from app.mcp.server import create_mcp_http_app, create_mcp_server
 
 
 class StaticTokenVerifier:
+    def __init__(self, resource: str = "http://localhost:8000/mcp") -> None:
+        self.resource = resource
+
     async def verify_token(self, token: str) -> AccessToken | None:
         if token != "integration-token":
             return None
@@ -20,7 +22,7 @@ class StaticTokenVerifier:
             token=token,
             client_id="test-client",
             scopes=["read"],
-            resource="http://localhost:8000/mcp",
+            resource=self.resource,
             subject="user_123",
         )
 
@@ -35,7 +37,8 @@ async def test_mcp_http_is_disabled_by_default() -> None:
     assert response.status_code == 404
 
 
-def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypatch) -> None:
+@pytest.mark.anyio
+async def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypatch) -> None:
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private_pem = private_key.private_bytes(
         serialization.Encoding.PEM,
@@ -54,10 +57,13 @@ def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypatch) ->
     monkeypatch.setattr(settings, "allowed_origins", ["https://client.example"])
 
     mcp_app = create_mcp_http_app(create_mcp_server())
-    with TestClient(mcp_app, base_url="http://localhost:8000") as client:
-        authorization_metadata = client.get("/.well-known/oauth-authorization-server")
-        resource_metadata = client.get("/.well-known/oauth-protected-resource/mcp")
-        jwks = client.get("/.well-known/jwks.json")
+    async with mcp_app.router.lifespan_context(mcp_app):
+        async with AsyncClient(
+            transport=ASGITransport(app=mcp_app), base_url="http://localhost:8000"
+        ) as client:
+            authorization_metadata = await client.get("/.well-known/oauth-authorization-server")
+            resource_metadata = await client.get("/.well-known/oauth-protected-resource/mcp")
+            jwks = await client.get("/.well-known/jwks.json")
 
     security_server = MCPServer(
         "TraceIQ security test",
@@ -68,15 +74,19 @@ def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypatch) ->
         ),
         token_verifier=StaticTokenVerifier(),
     )
-    with TestClient(create_mcp_http_app(security_server), base_url="http://localhost:8000") as client:
-        denied = client.post(
-            "/mcp",
-            headers={
-                "Origin": "https://attacker.example",
-                "Authorization": "Bearer integration-token",
-            },
-            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
-        )
+    security_app = create_mcp_http_app(security_server)
+    async with security_app.router.lifespan_context(security_app):
+        async with AsyncClient(
+            transport=ASGITransport(app=security_app), base_url="http://localhost:8000"
+        ) as client:
+            denied = await client.post(
+                "/mcp",
+                headers={
+                    "Origin": "https://attacker.example",
+                    "Authorization": "Bearer integration-token",
+                },
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            )
 
     assert authorization_metadata.status_code == 200
     assert authorization_metadata.json()["code_challenge_methods_supported"] == ["S256"]
@@ -86,3 +96,36 @@ def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypatch) ->
     assert jwks.status_code == 200
     assert jwks.json()["keys"][0]["kid"] == "integration-key"
     assert denied.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_production_http_does_not_allow_localhost_browser_origins(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "mcp_resource_url", "https://api.traceiq.example/mcp")
+    monkeypatch.setattr(settings, "allowed_origins", ["https://traceiq.example"])
+    server = MCPServer(
+        "TraceIQ production origin test",
+        auth=AuthSettings(
+            issuer_url="https://api.traceiq.example",
+            resource_server_url="https://api.traceiq.example/mcp",
+            validate_token_resource=True,
+        ),
+        token_verifier=StaticTokenVerifier("https://api.traceiq.example/mcp"),
+    )
+    mcp_app = create_mcp_http_app(server)
+
+    async with mcp_app.router.lifespan_context(mcp_app):
+        async with AsyncClient(
+            transport=ASGITransport(app=mcp_app),
+            base_url="https://api.traceiq.example",
+        ) as client:
+            response = await client.post(
+                "/mcp",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Authorization": "Bearer integration-token",
+                },
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            )
+
+    assert response.status_code == 403

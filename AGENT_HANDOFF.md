@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document records the TraceIQ custom MCP server implementation, architectural decisions, completed work, verified behavior, and live testing results. The MCP server is fully implemented, verified end-to-end across 15/15 live checks and 56 tests, configured for Antigravity CLI (`agy`), and comprehensively documented across the repository. Hosted MCP is safely disabled by default behind `MCP_SERVER_ENABLED=false`.
+This is a historical implementation handoff; use `render.yaml` and `backend/README.md` for current deployment settings. The Render blueprint opts into hosted MCP, but the service requires production database, Redis, Clerk, encryption, and signing-key secrets before startup. Focused hosted HTTP tests pass; stdio subprocess initialization still times out in the local verification environment, so do not treat the historical 15-step/56-test status below as a current release gate.
 
 ## Ground Rules
 
@@ -17,7 +17,7 @@ This document records the TraceIQ custom MCP server implementation, architectura
   4. Return bounded, redacted, stable data.
 - Keep MCP stdout clean in stdio mode. Logs and diagnostics belong on stderr.
 - Hosted MCP should remain stateless HTTP in v1 unless Redis-backed stateful sessions are explicitly added.
-- Do not enable hosted MCP until OAuth signing, JWKS, issuer, resource URL, Clerk federation, and consent flows are verified in a real environment.
+- Before serving hosted MCP traffic, verify OAuth signing, JWKS, issuer, resource URL, Clerk federation, and consent flows in the target environment. The Render blueprint is configured to enable MCP and startup rejects missing production secrets.
 
 ## Locked Decisions
 
@@ -31,7 +31,7 @@ This document records the TraceIQ custom MCP server implementation, architectura
 - Local transport: stdio with `traceiq-mcp` and `python -m app.mcp.stdio`
 - Local credentials: keyring preferred, owner-only JSON fallback supported
 - Approval model: server-issued Redis approval ID, exact actor/workspace/tool/normalized-argument binding, short TTL, single-use consumption
-- Rollout: `MCP_SERVER_ENABLED=false` until production configuration and verification gates pass
+- Rollout: hosted MCP is enabled by the Render blueprint and fails closed if required production configuration is missing; non-Render deployments remain disabled by default.
 
 ## Implementation Status
 
@@ -44,7 +44,7 @@ This document records the TraceIQ custom MCP server implementation, architectura
 - Setuptools packaging includes `app*` modules.
 - `traceiq-mcp` console script is configured.
 - `python -m app.mcp.stdio` module guard is implemented.
-- The stdio process redirects logging to stderr and is protocol tested with a real subprocess.
+- The stdio process redirects logging to stderr. Current local subprocess verification times out during MCP initialization; hosted HTTP has separate passing integration coverage.
 
 Main files:
 
@@ -58,7 +58,7 @@ Main files:
 - Streamable HTTP app factory exists.
 - Stateless HTTP is set.
 - Session manager lifespan is composed with FastAPI lifespan.
-- Hosted route remains off by default.
+- Hosted route remains off by default in non-Render environments; the Render blueprint opts in.
 - MCP-specific DNS rebinding/Origin settings are available.
 - Nginx now has `/mcp`, `/.well-known/*`, `/oauth/*`, and OAuth route proxy sections.
 - `/mcp` uses streaming-safe proxy buffering settings.
@@ -579,7 +579,7 @@ Do not add broad write tools while the OAuth grant state is still Redis-only.
 1. **PostgreSQL OAuth Persistence**: Implemented `backend/app/modules/mcp/services/oauth_store.py` (`PostgresOAuthStore`) backed by `mcp_oauth_clients`, `mcp_authorization_codes`, `mcp_access_grants`, and `mcp_refresh_grants` (with `paired_token_hash` & `DateTime(timezone=True)` columns in `g2h3i4j5k6l7`), wired authoritatively into `TraceIQOAuthProvider`, and applied `alembic upgrade head` (`g2h3i4j5k6l7`).
 2. **Stdio Auth Lifecycle**: Hardened `backend/app/mcp/stdio.py` with credential schema validation (`CREDENTIAL_SCHEMA_VERSION = 1`), atomic `0600` credential writes, automatic expiry/background token refresh updating cross-task `_stdio_token_getter`, race-free loopback callback binding, and remote `/revoke` on `logout`.
 3. **Domain Write Tools & Job Polling**: Added all repository, impact analysis, Jira, PR review, workspace governance, agent session, and unified workspace-scoped Celery job polling tools (`backend/app/modules/mcp/services/job_service.py` & domain `mcp_service.py` modules), plus lazy worker imports to keep stdio cold-start fast.
-4. **E2E Verification & Docs**: Added `tests/mcp/test_http_e2e.py`, `tests/mcp/test_oauth_persistence.py`, `tests/mcp/test_write_tools.py`, and updated `README.md`, `backend/README.md`, and `.github/workflows/ci.yml`. `MCP_SERVER_ENABLED` remains `false` by default until production RS256 keys, Clerk issuer, and Nginx deploy checks are verified live.
+4. **E2E Verification & Docs (historical rollout note)**: Added the recorded MCP verification and documentation. At that time `MCP_SERVER_ENABLED` remained `false`; the current Render blueprint opts in and requires production settings at startup.
 
 ## Validation Commands
 

@@ -72,14 +72,57 @@ def create_mcp_server() -> MCPServer:
 
         resource = urlsplit(settings.mcp_resource_url)
         issuer = urlsplit(settings.mcp_oauth_issuer)
-        if resource.scheme != "https" and settings.environment == "production":
-            raise RuntimeError("The MCP resource URL must use HTTPS in production")
-        if issuer.scheme != "https" and settings.environment == "production":
-            raise RuntimeError("The MCP OAuth issuer must use HTTPS in production")
+        if any((resource.username, resource.password, resource.query, resource.fragment)):
+            raise RuntimeError("The MCP resource URL must not contain credentials, query, or fragment")
+        if any((issuer.username, issuer.password, issuer.query, issuer.fragment)):
+            raise RuntimeError("The MCP OAuth issuer must not contain credentials, query, or fragment")
+        if issuer.path not in ("", "/"):
+            raise RuntimeError("MCP_OAUTH_ISSUER must be the public backend origin")
+        if resource.path != "/mcp":
+            raise RuntimeError("MCP_RESOURCE_URL must point to the /mcp endpoint")
+        if (
+            resource.scheme != issuer.scheme
+            or resource.hostname != issuer.hostname
+            or resource.port != issuer.port
+        ):
+            raise RuntimeError("MCP issuer and resource must use the same public host")
+
+        if settings.environment.lower() == "production":
+            if not settings.database_url:
+                raise RuntimeError("DATABASE_URL must be configured for hosted MCP")
+            if resource.scheme != "https" or issuer.scheme != "https":
+                raise RuntimeError("MCP issuer and resource URLs must use HTTPS in production")
+            frontend = urlsplit(settings.frontend_url)
+            if (
+                frontend.scheme != "https"
+                or not frontend.hostname
+                or frontend.path not in ("", "/")
+                or frontend.query
+                or frontend.fragment
+            ):
+                raise RuntimeError("FRONTEND_URL must be the deployed HTTPS frontend origin")
+            jwks_url = settings.mcp_oauth_jwks_url or (
+                f"{settings.mcp_oauth_issuer.rstrip('/')}/.well-known/jwks.json"
+            )
+            if urlsplit(jwks_url).scheme != "https":
+                raise RuntimeError("MCP_OAUTH_JWKS_URL must use HTTPS in production")
+            if not settings.credential_encryption_key:
+                raise RuntimeError("CREDENTIAL_ENCRYPTION_KEY must be configured for hosted MCP")
+            redis_host = urlsplit(settings.redis_url).hostname
+            if not redis_host or redis_host.lower() in {"localhost", "127.0.0.1", "::1"}:
+                raise RuntimeError("REDIS_URL must point to the deployed Redis service")
+
+        if not 60 <= settings.mcp_access_token_ttl_seconds <= 3600:
+            raise RuntimeError("MCP_ACCESS_TOKEN_TTL_SECONDS must be between 60 and 3600")
+
+        try:
+            MCPTokenIssuer.from_settings().jwks()
+        except Exception as exc:
+            raise RuntimeError("MCP_OAUTH_SIGNING_KEY is not a valid RSA private key") from exc
 
         options = {
             "auth": AuthSettings(
-                issuer_url=settings.mcp_oauth_issuer,
+                issuer_url=settings.mcp_oauth_issuer.rstrip("/"),
                 resource_server_url=settings.mcp_resource_url,
                 validate_token_resource=True,
                 client_registration_options=ClientRegistrationOptions(
@@ -108,12 +151,14 @@ def create_mcp_http_app(server: MCPServer) -> Starlette:
     origins = settings.allowed_origins
     if not isinstance(origins, list):
         origins = [origin.strip() for origin in origins.split(",") if origin.strip()]
-    origins = list(
-        dict.fromkeys(
-            [*origins, "http://localhost:3000", "http://127.0.0.1:3000"]
-        )
+    local_origins = (
+        []
+        if settings.environment.lower() == "production"
+        else ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
-    allowed_hosts = list(dict.fromkeys([resource_host, "localhost", "127.0.0.1"]))
+    origins = list(dict.fromkeys([*origins, *local_origins]))
+    local_hosts = [] if settings.environment.lower() == "production" else ["localhost", "127.0.0.1"]
+    allowed_hosts = list(dict.fromkeys([resource_host, *local_hosts]))
     return server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,

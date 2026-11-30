@@ -52,7 +52,7 @@ export function McpServerDoc() {
               <h3 className="font-serif font-bold text-[#111111]">2. Hosted Streamable HTTP (/mcp)</h3>
             </div>
             <p className="text-xs text-[#555E6D]">
-              Exposed at <code className="font-mono text-[11px]">POST /mcp</code> using Starlette/MCP Server-Sent Events (SSE). Safely disabled by default behind <code className="font-mono text-[11px]">MCP_SERVER_ENABLED=false</code> until signing keys, public issuer URLs, and Nginx unbuffered streaming are configured.
+              Exposed at <code className="font-mono text-[11px]">/mcp</code> using the MCP Streamable HTTP transport. It is enabled on the TraceIQ Render deployment; other deployments must set <code className="font-mono text-[11px]">MCP_SERVER_ENABLED=true</code> and configure OAuth, signing keys, storage, and public URLs first.
             </p>
           </div>
         </div>
@@ -384,7 +384,7 @@ curl -s http://localhost:8000/.well-known/jwks.json | jq .`}
           Agent Client Configuration (agy, Claude Desktop, Cursor)
         </h2>
         <p>
-          Connect your favorite coding agent to TraceIQ in seconds:
+          For the hosted server, point an MCP client that supports remote Streamable HTTP and OAuth at <code className="font-mono text-xs">https://traceiq-backend.onrender.com/mcp</code>. The client opens TraceIQ sign-in and workspace consent; no TraceIQ install or local process is needed. For local stdio usage, use the guides below.
         </p>
 
         {/* Antigravity CLI */}
@@ -470,7 +470,7 @@ agy mcp list`}
           Environment Variables &amp; Production Deployment
         </h2>
         <p>
-          Configure the following backend environment variables to enable the MCP server in production:
+          The TraceIQ Render blueprint configures the public issuer and resource URLs. Add the database, Redis, Clerk, Fernet encryption, and RSA signing secrets in the Render dashboard before the service can start. For another deployment, configure the following variables:
         </p>
 
         <div className="overflow-x-auto rounded-xl border border-[#1B2A4A]/15 shadow-2xs">

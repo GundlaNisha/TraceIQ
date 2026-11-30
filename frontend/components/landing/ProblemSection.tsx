@@ -35,7 +35,7 @@ export function ProblemSection() {
   ];
 
   return (
-    <section className="py-16 md:py-24 bg-[#1B2A4A] text-[#F8F6F2] relative overflow-hidden">
+    <section id="problem" className="py-16 md:py-24 bg-[#1B2A4A] text-[#F8F6F2] relative overflow-hidden">
       {/* Background Ambience */}
       <div className="absolute inset-0 opacity-10 bg-grid-pattern pointer-events-none" />
       <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-white/5 rounded-full blur-3xl pointer-events-none" />

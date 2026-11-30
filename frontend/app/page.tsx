@@ -3,20 +3,20 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroSection } from "@/components/landing/HeroSection";
+import { TechCredibilityStrip } from "@/components/landing/TechCredibilityStrip";
 import { ProblemSection } from "@/components/landing/ProblemSection";
 import { CapabilitiesSection } from "@/components/landing/CapabilitiesSection";
 import { AgentShowcaseSection } from "@/components/landing/AgentShowcaseSection";
-import { ArchitectureSection } from "@/components/landing/ArchitectureSection";
-import { TaglineRevealSection } from "@/components/landing/TaglineRevealSection";
 import { WorkflowSection } from "@/components/landing/WorkflowSection";
-import { TechCredibilityStrip } from "@/components/landing/TechCredibilityStrip";
 import { FinalCTASection } from "@/components/landing/FinalCTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 
+const siteUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://traceiqoffi.vercel.app").replace(/\/+$/, "");
+
 export const metadata: Metadata = {
-  title: "TraceIQ — Autonomous Code Impact, AI Coding Agent & PR Review Intelligence",
+  title: { absolute: "TraceIQ — AI Code Impact Analysis & PR Review" },
   description:
-    "Enterprise AI platform for 2-hop AST code impact blast radius analysis, LangGraph AI coding agent, zero-click Jira OAuth 2.0 sync, and CI-correlated GitHub pull request reviews.",
+    "Find code change impact before merge. TraceIQ connects your code graph, requirements, pull request reviews, and AI engineering agent in one workspace.",
   alternates: {
     canonical: "/",
   },
@@ -31,6 +31,22 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
+  openGraph: {
+    type: "website",
+    url: siteUrl,
+    title: "TraceIQ — AI Code Impact Analysis & PR Review",
+    description:
+      "Find code change impact before merge with repository intelligence, requirement traceability, and AI-assisted pull request reviews.",
+    siteName: "TraceIQ",
+    images: [{ url: "/logo.png", width: 1254, height: 1254, alt: "TraceIQ" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "TraceIQ — AI Code Impact Analysis & PR Review",
+    description:
+      "Find code change impact before merge with repository intelligence, requirement traceability, and AI-assisted pull request reviews.",
+    images: ["/logo.png"],
+  },
 };
 
 export default async function RootPage() {
@@ -40,46 +56,55 @@ export default async function RootPage() {
     redirect("/dashboard");
   }
 
-  return (
-    <div className="min-h-screen bg-[#F8F6F2] text-[#111111] flex flex-col relative selection:bg-[#1B2A4A] selection:text-[#F8F6F2]">
-      {/* Texture & Ambient Noise Overlay */}
-      <div className="fixed inset-0 noise-overlay pointer-events-none z-40 opacity-40" />
+  const organizationSchema = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "TraceIQ",
+    url: siteUrl,
+    logo: `${siteUrl}/logo.png`,
+    sameAs: ["https://github.com/GundlaNisha/TraceIQ"],
+  };
 
-      {/* Sticky Navigation Bar */}
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(organizationSchema).replace(/</g, "\\u003c"),
+        }}
+      />
+    <div className="min-h-screen bg-[#F8F6F2] text-[#111111] flex flex-col relative selection:bg-[#1B2A4A] selection:text-[#F8F6F2]">
+      {/* Subtle noise texture */}
+      <div className="fixed inset-0 noise-overlay pointer-events-none z-40 opacity-30" />
+
+      {/* Sticky Nav */}
       <LandingNav />
 
-      {/* Main Content Sections */}
       <main className="flex-1 flex flex-col">
-        {/* Section 1: Hero with live AST graph visual */}
+        {/* 1. Hero — headline, CTA, graph visual, quick metrics */}
         <HeroSection />
 
-        {/* Section 2: Editorial Problem Framing Strip */}
-        <ProblemSection />
-
-        {/* Section 3: Asymmetric Capabilities Showcase */}
-        <CapabilitiesSection />
-
-        {/* Section 4: Interactive LangGraph AI Coding Agent Visual */}
-        <AgentShowcaseSection />
-
-        {/* Section 5: Custom Animated 4-Layer Architecture Canvas */}
-        <ArchitectureSection />
-
-        {/* Section 6: Scroll-Activated Tagline Reveal */}
-        <TaglineRevealSection />
-
-        {/* Section 7: Step-Synchronized Workflow Rail */}
-        <WorkflowSection />
-
-        {/* Section 8: Engineering Tech Credibility Strip */}
+        {/* 2. Tech credibility — stack logos, trust signals (light separator) */}
         <TechCredibilityStrip />
 
-        {/* Section 9: Blast Radius Reprise Final CTA */}
+        {/* 3. Problem — dark section framing the "why" (creates visual contrast) */}
+        <ProblemSection />
+
+        {/* 4. Capabilities — interactive bento grid of all 8 pillars */}
+        <CapabilitiesSection />
+
+        {/* 5. AI Agent showcase — LangGraph chatbot visual */}
+        <AgentShowcaseSection />
+
+        {/* 6. Workflow — 6-step interactive product walkthrough */}
+        <WorkflowSection />
+
+        {/* 7. CTA — dark closing section with sign-up */}
         <FinalCTASection />
       </main>
 
-      {/* Section 10: Product Footer */}
       <LandingFooter />
     </div>
+    </>
   );
 }

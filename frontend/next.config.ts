@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
     return [
       {
         // Explicitly instruct search engines to index and follow all public pages
-        source: "/((?!api|dashboard|repositories|requirements|analysis|pull-requests|pr-reviews|traceability|workspaces|join|agent|mcp).*)",
+        source: "/((?!api|dashboard|repositories|requirements|analysis|pull-requests|pr-reviews|traceability|workspaces|join|agent|mcp|sign-in|sign-up|login|signup).*)",
         headers: [
           {
             key: "X-Robots-Tag",
@@ -32,7 +32,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Protected app routes should never be indexed or crawled
-        source: "/(api|dashboard|repositories|requirements|analysis|pull-requests|pr-reviews|traceability|workspaces|join|agent|mcp)/:path*",
+        source: "/(api|dashboard|repositories|requirements|analysis|pull-requests|pr-reviews|traceability|workspaces|join|agent|mcp|sign-in|sign-up|login|signup)/:path*",
         headers: [
           {
             key: "X-Robots-Tag",

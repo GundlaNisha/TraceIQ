@@ -11,8 +11,8 @@ export const metadata: Metadata = {
     canonical: "/sign-in",
   },
   robots: {
-    index: true,
-    follow: true,
+    index: false,
+    follow: false,
   },
 };
 

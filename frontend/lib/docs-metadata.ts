@@ -202,7 +202,9 @@ export function getDocsMetadata(section?: string): Metadata {
   const meta = DOCS_SECTION_METADATA[normalizedKey];
 
   // Self-referencing canonical URL ensures no canonical mismatches in GSC
-  const canonicalPath = section ? `/docs?section=${section}` : "/docs";
+  const canonicalPath = normalizedKey === "getting-started"
+    ? "/docs"
+    : `/docs?section=${normalizedKey}`;
   const canonicalUrl = `${baseUrl}${canonicalPath}`;
 
   return {
@@ -222,8 +224,8 @@ export function getDocsMetadata(section?: string): Metadata {
       images: [
         {
           url: "/logo.png",
-          width: 1200,
-          height: 1200,
+          width: 1254,
+          height: 1254,
           alt: `${meta.title} — TraceIQ`,
         },
       ],

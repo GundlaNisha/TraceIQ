@@ -3,15 +3,17 @@ import { DocsLayout } from "@/components/docs/DocsLayout";
 import { getDocsMetadata } from "@/lib/docs-metadata";
 
 interface Props {
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<{ section?: string | string[] }>;
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const resolved = await searchParams;
-  return getDocsMetadata(resolved?.section);
+  const section = typeof resolved.section === "string" ? resolved.section : undefined;
+  return getDocsMetadata(section);
 }
 
 export default async function DocsPage({ searchParams }: Props) {
   const resolved = await searchParams;
-  return <DocsLayout initialSection={resolved?.section || "getting-started"} />;
+  const section = typeof resolved.section === "string" ? resolved.section : undefined;
+  return <DocsLayout initialSection={section || "getting-started"} />;
 }

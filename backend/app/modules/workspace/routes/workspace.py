@@ -66,6 +66,25 @@ async def _get_member(
     return result.scalar_one_or_none()
 
 
+async def require_workspace_member(
+    workspace_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> WorkspaceMember:
+    member = await _get_member(workspace_id, current_user.id, db)
+    if not member:
+        raise ForbiddenError("Not a member of this workspace")
+    return member
+
+
+async def require_workspace_admin(
+    workspace_id: uuid.UUID,
+    member: WorkspaceMember = Depends(require_workspace_member),
+) -> WorkspaceMember:
+    _require_role(member, WorkspaceRole.admin)
+    return member
+
+
 def _require_role(member: WorkspaceMember | None, minimum: WorkspaceRole) -> None:
     """Raise ForbiddenError if member does not have at least the required role."""
     hierarchy = [
@@ -140,7 +159,11 @@ async def list_workspaces(
     return result.scalars().all()
 
 
-@router.get("/{workspace_id}", response_model=WorkspaceResponse)
+@router.get(
+    "/{workspace_id}",
+    response_model=WorkspaceResponse,
+    dependencies=[Depends(require_workspace_member)],
+)
 @cached(ttl=300, prefix="ws:{workspace_id}:detail")
 async def get_workspace(
     workspace_id: uuid.UUID,
@@ -157,7 +180,11 @@ async def get_workspace(
     return workspace
 
 
-@router.get("/{workspace_id}/summary", response_model=WorkspaceSummaryResponse)
+@router.get(
+    "/{workspace_id}/summary",
+    response_model=WorkspaceSummaryResponse,
+    dependencies=[Depends(require_workspace_member)],
+)
 @cached(ttl=120, prefix="ws:{workspace_id}:summary")
 async def get_workspace_summary(
     workspace_id: uuid.UUID,
@@ -241,10 +268,20 @@ async def delete_workspace(
     member = await _get_member(workspace_id, current_user.id, db)
     _require_role(member, WorkspaceRole.owner)
 
+    member_ids = list(
+        (await db.scalars(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == workspace_id
+            )
+        )).all()
+    )
+
     await db.delete(workspace)
     await db.commit()
     await cache.invalidate_workspace(workspace_id)
-    await cache.invalidate_user(current_user.id)
+    for member_id in member_ids:
+        await cache.invalidate_user(member_id)
+    await cache.delete_pattern("repo:*:detail*")
 
 
 # ---------------------------------------------------------------------------
@@ -252,7 +289,11 @@ async def delete_workspace(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{workspace_id}/repositories", response_model=list[RepoResponse])
+@router.get(
+    "/{workspace_id}/repositories",
+    response_model=list[RepoResponse],
+    dependencies=[Depends(require_workspace_member)],
+)
 @cached(ttl=300, prefix="ws:{workspace_id}:repos")
 async def list_workspace_repositories(
     workspace_id: uuid.UUID,
@@ -291,7 +332,7 @@ async def assign_repository_to_workspace(
     await db.commit()
     await db.refresh(repo)
     await cache.invalidate_workspace(workspace_id)
-    await cache.delete(f"repo:{body.repository_id}:detail")
+    await cache.delete_pattern(f"repo:{body.repository_id}:detail*")
     await cache.invalidate_user(current_user.id, "repos")
     return repo
 
@@ -317,12 +358,16 @@ async def unlink_repository_from_workspace(
     await db.commit()
     await db.refresh(repo)
     await cache.invalidate_workspace(workspace_id)
-    await cache.delete(f"repo:{repository_id}:detail")
+    await cache.delete_pattern(f"repo:{repository_id}:detail*")
     await cache.invalidate_user(current_user.id, "repos")
     return repo
 
 
-@router.get("/{workspace_id}/requirements", response_model=list[ReqResponse])
+@router.get(
+    "/{workspace_id}/requirements",
+    response_model=list[ReqResponse],
+    dependencies=[Depends(require_workspace_member)],
+)
 @cached(ttl=300, prefix="ws:{workspace_id}:requirements")
 async def list_workspace_requirements(
     workspace_id: uuid.UUID,
@@ -347,7 +392,11 @@ async def list_workspace_requirements(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])
+@router.get(
+    "/{workspace_id}/members",
+    response_model=list[WorkspaceMemberResponse],
+    dependencies=[Depends(require_workspace_member)],
+)
 @cached(ttl=300, prefix="ws:{workspace_id}:members")
 async def list_members(
     workspace_id: uuid.UUID,
@@ -405,8 +454,7 @@ async def update_member_role(
     target.role = WorkspaceRole(body.role)
     await db.commit()
     await db.refresh(target)
-    await cache.invalidate_workspace(workspace_id, "members")
-    await cache.invalidate_workspace(workspace_id, "summary")
+    await cache.invalidate_workspace(workspace_id)
     await cache.invalidate_user(target_user_id)
 
     # Fetch user info for response
@@ -451,6 +499,7 @@ async def remove_member(
     await db.commit()
     await cache.invalidate_workspace(workspace_id)
     await cache.invalidate_user(target_user_id)
+    await cache.delete_pattern(f"repo:*:detail:principal:{target_user_id}")
 
 
 # ---------------------------------------------------------------------------
@@ -664,7 +713,11 @@ async def decline_invite(
     return {"status": "success", "message": "Invitation declined successfully"}
 
 
-@router.get("/{workspace_id}/invites", response_model=list[WorkspaceInviteResponse])
+@router.get(
+    "/{workspace_id}/invites",
+    response_model=list[WorkspaceInviteResponse],
+    dependencies=[Depends(require_workspace_admin)],
+)
 @cached(ttl=180, prefix="ws:{workspace_id}:invites")
 async def list_invites(
     workspace_id: uuid.UUID,

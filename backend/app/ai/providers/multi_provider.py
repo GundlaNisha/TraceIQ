@@ -28,6 +28,7 @@ litellm.suppress_debug_info = True
 
 from app.ai.providers.base import ProviderAdapter
 from app.core.config import settings
+from app.core.redaction import redact_sensitive_text
 
 logger = logging.getLogger(__name__)
 
@@ -227,6 +228,8 @@ class MultiProviderRouter(ProviderAdapter):
         self, system_prompt: str, user_prompt: str, response_model: type[BaseModel]
     ) -> BaseModel:
         """Dispatch prompt through round-robin scheduled provider with automatic instant failover."""
+        system_prompt = redact_sensitive_text(system_prompt)
+        user_prompt = redact_sensitive_text(user_prompt)
         candidate_queue = await self._select_candidate_queue()
         cooldown_sec = getattr(settings, "ai_provider_cooldown_seconds", 60)
         errors: list[tuple[str, str]] = []
@@ -261,7 +264,7 @@ class MultiProviderRouter(ProviderAdapter):
                 logger.info(f"[AI Router] Provider '{provider.name}' completed request successfully.")
                 return result
             except Exception as e:
-                err_msg = f"{type(e).__name__}: {e!s}"
+                err_msg = type(e).__name__
                 provider.mark_failure(err_msg, cooldown_seconds=cooldown_sec)
                 errors.append((provider.name, err_msg))
                 logger.warning(
@@ -280,6 +283,15 @@ class MultiProviderRouter(ProviderAdapter):
         max_tokens: int = 2048,
     ) -> str:
         """Dispatch conversational chat completion through round-robin scheduled provider with automatic instant failover."""
+        safe_messages = []
+        for message in messages:
+            content = message.get("content", "")
+            safe_messages.append(
+                {
+                    **message,
+                    "content": redact_sensitive_text(content) if isinstance(content, str) else content,
+                }
+            )
         candidate_queue = await self._select_candidate_queue()
         cooldown_sec = getattr(settings, "ai_provider_cooldown_seconds", 60)
         errors: list[tuple[str, str]] = []
@@ -302,17 +314,17 @@ class MultiProviderRouter(ProviderAdapter):
             try:
                 response = await acompletion(
                     model=model_name,
-                    messages=messages,
+                    messages=safe_messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     **extra_kwargs,
                 )
-                content = response.choices[0].message.content or ""
+                content = redact_sensitive_text(response.choices[0].message.content or "")
                 provider.mark_success()
                 logger.info(f"[AI Router] Provider '{provider.name}' completed chat request successfully.")
                 return content
             except Exception as e:
-                err_msg = f"{type(e).__name__}: {e!s}"
+                err_msg = type(e).__name__
                 provider.mark_failure(err_msg, cooldown_seconds=cooldown_sec)
                 errors.append((provider.name, err_msg))
                 logger.warning(
@@ -339,7 +351,6 @@ class MultiProviderRouter(ProviderAdapter):
                     "successful_calls": p.successful_calls,
                     "failed_calls": p.failed_calls,
                     "consecutive_failures": p.consecutive_failures,
-                    "last_error": p.last_error,
                 }
                 for p in self._providers.values()
             },

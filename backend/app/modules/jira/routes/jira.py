@@ -9,7 +9,7 @@ import logging
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,10 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cache import build_cache_key, cache, cached
 from app.core.config import settings
 from app.core.crypto import decrypt_secret
-from app.core.deps import get_active_workspace_id, get_current_user
+from app.core.http import read_limited_body
+from app.core.deps import get_active_workspace_id, get_current_user, get_current_user_optional
 from app.db.session import get_db
 from app.integrations.jira.client import JiraApiError
 from app.modules.auth.models.user import User
+from app.modules.workspace.models.workspace import WorkspaceMember, WorkspaceRole
 from app.modules.jira.models.jira_integration import JiraIntegration
 from app.modules.jira.schemas.jira_schemas import (
     JiraBatchImportRequest,
@@ -85,7 +87,64 @@ from app.modules.jira.services.jira_service import (
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/v1/jira", tags=["jira"])
+async def require_workspace_membership(
+    request: Request,
+    current_user: User | None = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    # Jira webhooks and OAuth callbacks authenticate with their own signed state/secret.
+    if request.url.path.endswith(("/webhook", "/oauth/callback")):
+        return
+    raw_workspace_id = request.query_params.get("workspace_id") or request.headers.get("X-Workspace-Id")
+    if not raw_workspace_id:
+        return
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    try:
+        workspace_id = uuid.UUID(raw_workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid workspace id") from exc
+    membership = await db.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=403, detail="Workspace access required")
+
+
+async def require_workspace_admin(
+    request: Request,
+    current_user: User | None = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    if request.url.path.endswith(("/webhook", "/oauth/callback")):
+        return
+    raw_workspace_id = request.query_params.get("workspace_id") or request.headers.get("X-Workspace-Id")
+    if not raw_workspace_id:
+        return  # Personal integrations remain owned by the authenticated caller.
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    try:
+        workspace_id = uuid.UUID(raw_workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid workspace id") from exc
+    role = await db.scalar(
+        select(WorkspaceMember.role).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+        )
+    )
+    if role not in (WorkspaceRole.owner, WorkspaceRole.admin):
+        raise HTTPException(status_code=403, detail="Workspace admin access required")
+
+
+router = APIRouter(
+    prefix="/api/v1/jira",
+    tags=["jira"],
+    dependencies=[Depends(require_workspace_membership)],
+)
 
 
 def _jira_key_builder(resource: str):
@@ -111,7 +170,7 @@ def _jira_key_builder(resource: str):
 # ---------------------------------------------------------------------------
 
 
-@router.get("/config", response_model=JiraConfigResponse)
+@router.get("/config", response_model=JiraConfigResponse, dependencies=[Depends(require_workspace_admin)])
 async def get_config(
     request: Request,
     workspace_id: uuid.UUID | None = None,
@@ -124,7 +183,7 @@ async def get_config(
     return await get_jira_config_response(db, current_user.id, target_ws, base_url=base_url)
 
 
-@router.post("/config", response_model=JiraConfigResponse)
+@router.post("/config", response_model=JiraConfigResponse, dependencies=[Depends(require_workspace_admin)])
 async def save_config(
     body: JiraConfigCreate,
     request: Request,
@@ -153,7 +212,7 @@ async def save_config(
     return res
 
 
-@router.delete("/config", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/config", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_workspace_admin)])
 async def remove_config(
     request: Request,
     workspace_id: uuid.UUID | None = None,
@@ -539,7 +598,7 @@ async def post_comment_to_jira(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/config/webhook-secret", response_model=JiraWebhookSecretResponse)
+@router.get("/config/webhook-secret", response_model=JiraWebhookSecretResponse, dependencies=[Depends(require_workspace_admin)])
 async def get_webhook_secret_endpoint(
     request: Request,
     workspace_id: uuid.UUID | None = None,
@@ -558,7 +617,7 @@ async def get_webhook_secret_endpoint(
     )
 
 
-@router.post("/config/webhook-secret", response_model=JiraWebhookSecretResponse)
+@router.post("/config/webhook-secret", response_model=JiraWebhookSecretResponse, dependencies=[Depends(require_workspace_admin)])
 async def rotate_or_set_webhook_secret(
     request: Request,
     body: JiraSetWebhookSecretRequest | None = None,
@@ -770,7 +829,7 @@ async def jira_webhook_listener(
     Always returns HTTP 200 — Jira disables webhooks that return 4xx/5xx responses repeatedly.
     """
     try:
-        body_bytes = await request.body()
+        body_bytes = await read_limited_body(request, 2 * 1024 * 1024)
 
         # 1. Query parameter secret (?secret=...)
         secret_param = request.query_params.get("secret")

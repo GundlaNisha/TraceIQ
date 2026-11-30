@@ -1,4 +1,5 @@
 import os
+import ipaddress
 import shutil
 import socket
 import tarfile
@@ -22,53 +23,35 @@ from app.workers.runner import run_async
 
 logger = get_task_logger(__name__)
 
-# Private/reserved IP prefixes to block (SSRF protection)
-_BLOCKED_IP_PREFIXES = (
-    "127.",  # IPv4 loopback
-    "10.",  # RFC-1918 private A
-    "192.168.",  # RFC-1918 private C
-    "169.254.",  # link-local (AWS metadata, etc.)
-    "0.",  # 0.0.0.0 range
-    "::1",  # IPv6 loopback
-    "fc",  # IPv6 unique-local fc00::/7
-    "fd",  # IPv6 unique-local fd00::/8
-)
-# Docker default bridge range: 172.16.0.0/12 (172.16–172.31)
-_DOCKER_BRIDGE_START = 172 * (2**24) + 16 * (2**16)
-_DOCKER_BRIDGE_END = 172 * (2**24) + 32 * (2**16)
-
-
 def _ip_is_private(ip: str) -> bool:
     """Return True if ip resolves to a blocked private/reserved range."""
-    if any(ip.startswith(prefix) for prefix in _BLOCKED_IP_PREFIXES):
+    try:
+        address = ipaddress.ip_address(ip)
+        return not address.is_global
+    except ValueError:
         return True
-    # Check 172.16.0.0/12
-    parts = ip.split(".")
-    if len(parts) == 4:
-        try:
-            packed = sum(int(p) * (256 ** (3 - i)) for i, p in enumerate(parts))
-            if _DOCKER_BRIDGE_START <= packed < _DOCKER_BRIDGE_END:
-                return True
-        except ValueError:
-            return True
-    return False
 
 
 def validate_url(repo_url: str) -> None:
     """Validate that repo_url is a public GitHub/GitLab HTTPS URL (SSRF guard)."""
     parsed = urlparse(repo_url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("Only http/https URLs are allowed.")
+    if parsed.scheme != "https":
+        raise ValueError("Only HTTPS URLs are allowed.")
+    if parsed.username or parsed.password or parsed.port not in (None, 443):
+        raise ValueError("Repository URL credentials and custom ports are not allowed.")
     if parsed.hostname not in ("github.com", "gitlab.com"):
         raise ValueError("Only github.com and gitlab.com are allowed.")
+    path_parts = parsed.path.strip("/").removesuffix(".git").split("/")
+    if len(path_parts) != 2 or not all(path_parts):
+        raise ValueError("Repository URL must identify an owner and repository.")
     try:
-        ip = socket.gethostbyname(parsed.hostname)
+        addresses = {result[4][0] for result in socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)}
     except socket.gaierror as exc:
         raise ValueError(
             f"Unable to resolve hostname '{parsed.hostname}': {exc}"
         ) from exc
-    if _ip_is_private(ip):
-        raise ValueError(f"SSRF protection: hostname resolved to blocked IP {ip}.")
+    if not addresses or any(_ip_is_private(ip) for ip in addresses):
+        raise ValueError("SSRF protection: hostname resolved to a non-public IP.")
 
 
 async def _get_repo(repo_id: str) -> Repository:
@@ -89,7 +72,7 @@ async def _update_status(repo_id: str, status: SyncStatus):
         await session.commit()
         try:
             from app.core.cache import cache
-            await cache.delete(f"repo:{repo_id}:detail")
+            await cache.delete_pattern(f"repo:{repo_id}:detail*")
         except Exception:
             pass
 
@@ -182,7 +165,7 @@ async def _safe_process_sync(repository_id: str) -> None:
     try:
         await _process_sync(repository_id)
     except Exception as e:
-        logger.error(f"Sync failed for repo {repository_id}: {type(e).__name__}: {e!s}")
+        logger.error("Sync failed for repo %s: %s", repository_id, type(e).__name__)
         await _update_status(repository_id, SyncStatus.failed)
 
 

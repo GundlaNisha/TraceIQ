@@ -20,6 +20,7 @@ from svix.exceptions import WebhookVerificationError
 from svix.webhooks import Webhook
 
 from app.core.config import settings
+from app.core.http import read_limited_body
 from app.db.session import AsyncSessionLocal
 from app.modules.auth.services.user_sync import (
     delete_user,
@@ -48,7 +49,7 @@ async def clerk_webhook(request: Request) -> dict:
 
     # Raw body is required for signature verification — reading the parsed JSON
     # would change whitespace and break the HMAC.
-    raw_body = await request.body()
+    raw_body = await read_limited_body(request, 256 * 1024)
 
     headers = request.headers
     svix_id = headers.get(SVIX_ID_HEADER)

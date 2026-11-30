@@ -67,6 +67,7 @@ class Settings(BaseSettings):
 
     # GitHub App
     github_app_id: str = ""
+    github_app_name: str = "traceiq-official"
     github_private_key: str = ""
     github_webhook_secret: str = ""
 

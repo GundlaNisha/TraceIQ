@@ -8,7 +8,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.deps import get_current_user
 from app.db.session import get_db
+from app.modules.auth.models.user import User
 
 router = APIRouter(prefix="/api/v1/health", tags=["health"])
 
@@ -16,7 +18,10 @@ _START_TIME = time.time()
 
 
 @router.get("", summary="Comprehensive Service Health Check")
-async def health_check(db: AsyncSession = Depends(get_db)) -> Any:
+async def health_check(
+    _current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
     """Production health check probe for load balancers, container orchestrators,
 
     and uptime monitoring agents.
@@ -28,8 +33,8 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> Any:
     try:
         await db.execute(text("SELECT 1"))
         services_status["database"] = "healthy"
-    except Exception as e:
-        services_status["database"] = f"unhealthy: {e!s}"
+    except Exception:
+        services_status["database"] = "unhealthy"
         is_healthy = False
 
     # 2. Redis Connection Probe
@@ -41,8 +46,8 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> Any:
             await r.ping()
             await r.aclose()
             services_status["redis"] = "healthy"
-        except Exception as e:
-            services_status["redis"] = f"unhealthy: {e!s}"
+        except Exception:
+            services_status["redis"] = "unhealthy"
             # Non-fatal if eager execution is enabled, but report status
             if not getattr(settings, "celery_always_eager", False):
                 is_healthy = False
@@ -54,7 +59,6 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> Any:
     response_payload = {
         "status": "healthy" if is_healthy else "degraded",
         "version": "1.0.0",
-        "environment": settings.environment,
         "uptime_seconds": uptime_seconds,
         "timestamp": datetime.now(UTC).isoformat(),
         "services": services_status,
@@ -73,7 +77,9 @@ async def liveness_probe() -> dict[str, str]:
 
 
 @router.get("/ai", summary="AI Multi-Provider Status and Telemetry")
-async def ai_provider_status() -> dict[str, Any]:
+async def ai_provider_status(
+    _current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
     """Check AI provider availability, cooldown status, and routing telemetry."""
     from app.ai.providers.multi_provider import ai_router
 

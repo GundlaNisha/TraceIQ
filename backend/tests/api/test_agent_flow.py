@@ -329,12 +329,14 @@ async def test_requirement_model_properties_and_router_scoping():
     assert req_manual.jira_key is None
     assert req_manual.source == "manual"
 
-    # Verify agent_router module-level functions exist and are not local-unbound
+    # Verify the router utilities and GitHub diff fetcher are exposed by their owning modules.
+    from app.modules.agent.services import pr_fetch
+
     assert callable(ar.extract_fenced_diff)
     assert callable(ar.extract_mention_tokens)
     assert callable(ar.resolve_repository_from_text)
     assert callable(ar.resolve_requirement_from_text)
-    assert callable(ar.fetch_pr_diff_from_github)
+    assert callable(pr_fetch.fetch_pr_diff_from_github)
 
 
 @pytest.mark.asyncio

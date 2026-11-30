@@ -842,7 +842,7 @@ async def post_agent_message(
         )
 
     except Exception as e:
-        logger.exception(f"Error during agent graph streaming for session {session_id}: {e}")
+        logger.error("Agent graph streaming failed for session %s (%s)", session_id, type(e).__name__)
         await db.rollback()
         created_approval = None
         err_msg = AgentMessage(
@@ -1007,7 +1007,7 @@ async def submit_agent_approval(
         )
 
     except Exception as e:
-        logger.exception(f"Error resuming LangGraph after approval: {e}")
+        logger.error("Agent resume failed (%s)", type(e).__name__)
         await db.rollback()
         failure = AgentMessage(
             session_id=session.id,

@@ -32,11 +32,64 @@ def _repo_list_cache_key(*args, **kwargs) -> str:
     target_ws = None if all_param else (workspace_id or get_active_workspace_id(request))
     if target_ws:
         return f"ws:{target_ws}:repos"
-    u_id = current_user.id if current_user else "anon"
-    return f"user:{u_id}:repos:all={all_param}"
+    return f"user:{current_user.id}:repos:all={all_param}"
 
 
-@router.get("", response_model=list[RepoResponse])
+async def require_repository_list_access(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    if request.query_params.get("all", "false").lower() == "true":
+        return
+    raw_workspace_id = request.query_params.get("workspace_id") or request.headers.get("X-Workspace-Id")
+    if not raw_workspace_id:
+        return
+    try:
+        workspace_id = uuid.UUID(raw_workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid workspace id") from exc
+    is_member = await db.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+        )
+    )
+    if is_member is None:
+        raise HTTPException(status_code=403, detail="Not a member of this workspace")
+
+
+async def require_repository_access(
+    repo_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    try:
+        repo_uuid = uuid.UUID(repo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid repo UUID") from exc
+    repo = await db.get(Repository, repo_uuid)
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    if repo.user_id == current_user.id:
+        return
+    if repo.workspace_id:
+        is_member = await db.scalar(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == repo.workspace_id,
+                WorkspaceMember.user_id == current_user.id,
+            )
+        )
+        if is_member is not None:
+            return
+    raise HTTPException(status_code=403, detail="Not authorized to view this repository")
+
+
+@router.get(
+    "",
+    response_model=list[RepoResponse],
+    dependencies=[Depends(require_repository_list_access)],
+)
 @cached(ttl=300, key_builder=_repo_list_cache_key)
 async def list_repositories(
     request: Request,
@@ -184,7 +237,11 @@ async def add_repository(
     )
 
 
-@router.get("/{repo_id}", response_model=RepoResponse)
+@router.get(
+    "/{repo_id}",
+    response_model=RepoResponse,
+    dependencies=[Depends(require_repository_access)],
+)
 @cached(ttl=300, prefix="repo:{repo_id}:detail")
 async def get_repository(
     repo_id: str,
@@ -299,7 +356,7 @@ async def update_repository_settings(
 
     await db.commit()
     await db.refresh(repo)
-    await cache.delete(f"repo:{repo_id}:detail")
+    await cache.delete_pattern(f"repo:{repo_id}:detail*")
     await cache.invalidate_user(current_user.id, "repos")
     if repo.workspace_id:
         await cache.invalidate_workspace(repo.workspace_id)
@@ -440,7 +497,7 @@ async def delete_repository(
 
     await db.delete(repo)
     await db.commit()
-    await cache.delete(f"repo:{repo_id}:detail")
+    await cache.delete_pattern(f"repo:{repo_id}:detail*")
     await cache.invalidate_user(current_user.id, "repos")
     if ws_id_to_invalidate:
         await cache.invalidate_workspace(ws_id_to_invalidate)
@@ -490,7 +547,7 @@ async def trigger_resync(
     )
     db.add(audit)
     await db.commit()
-    await cache.delete(f"repo:{repo_id}:detail")
+    await cache.delete_pattern(f"repo:{repo_id}:detail*")
     if repo.workspace_id:
         await cache.invalidate_workspace(repo.workspace_id, "repos")
     await cache.invalidate_user(current_user.id, "repos")
@@ -542,7 +599,7 @@ async def cancel_repo_sync(
     )
     db.add(audit)
     await db.commit()
-    await cache.delete(f"repo:{repo_id}:detail")
+    await cache.delete_pattern(f"repo:{repo_id}:detail*")
     if repo.workspace_id:
         await cache.invalidate_workspace(repo.workspace_id, "repos")
     await cache.invalidate_user(current_user.id, "repos")

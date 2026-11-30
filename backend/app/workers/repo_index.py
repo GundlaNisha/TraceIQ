@@ -8,6 +8,7 @@ import uuid
 from sqlalchemy import delete, select, update
 
 from app.core.config import settings
+from app.core.redaction import is_sensitive_path, redact_sensitive_text
 from app.db.session import get_worker_session
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
@@ -83,6 +84,8 @@ IGNORED_DIRS = {
 }
 
 BULK_BATCH_SIZE = 500
+MAX_INDEX_FILES = 10_000
+MAX_INDEX_FILE_BYTES = 2 * 1024 * 1024
 
 
 @celery_app.task(name="app.workers.repo_index.index_repository")
@@ -171,15 +174,23 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                         continue
                     full_path = os.path.join(root, file)
                     rel_path = os.path.relpath(full_path, walk_root)
+                    if is_sensitive_path(rel_path) or os.path.islink(full_path):
+                        continue
                     try:
+                        if os.path.getsize(full_path) > MAX_INDEX_FILE_BYTES:
+                            continue
                         with open(
                             full_path, "r", encoding="utf-8", errors="replace"
                         ) as f:
-                            source = f.read()
+                            source = redact_sensitive_text(f.read())
                         discovered_files.append((rel_path, ext, source))
+                        if len(discovered_files) >= MAX_INDEX_FILES:
+                            logger.warning("Index file limit reached for repository %s", repository_id)
+                            break
                     except (OSError, PermissionError) as exc:
-                        logger.warning(f"Could not read file {rel_path}: {exc}")
-                        continue
+                        logger.warning("Could not read repository file %s (%s)", rel_path, type(exc).__name__)
+                if len(discovered_files) >= MAX_INDEX_FILES:
+                    break
 
             logger.info(
                 f"Discovered {len(discovered_files)} indexable files in repo {repository_id}"

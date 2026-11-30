@@ -32,6 +32,11 @@ class ClerkSessionVerifier:
         return cls(settings.clerk_jwt_issuer, settings.clerk_jwks_url)
 
     async def verify_user_id(self, token: str) -> str | None:
+        claims = await self.verify_claims(token)
+        subject = claims.get("sub") if claims else None
+        return subject if isinstance(subject, str) and subject else None
+
+    async def verify_claims(self, token: str) -> dict[str, Any] | None:
         if not self._issuer or not self._jwks_url or not token:
             return None
         try:
@@ -52,8 +57,7 @@ class ClerkSessionVerifier:
                 issuer=self._issuer,
                 options={"require": ["iss", "exp", "sub"], "verify_aud": False},
             )
-            subject = claims.get("sub")
-            return subject if isinstance(subject, str) and subject else None
+            return claims
         except (jwt.PyJWTError, KeyError, TypeError, ValueError, httpx.HTTPError):
             return None
 

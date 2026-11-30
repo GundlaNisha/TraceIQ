@@ -3,22 +3,30 @@
 import { Button } from "@/components/ui/button";
 import { useUser } from "@clerk/nextjs";
 import { GitBranch, Unlink, ExternalLink } from "lucide-react";
-import { useGithubStatus, useDisconnectGithub } from "../api/queries";
+import { useGithubInstallUrl, useGithubStatus, useDisconnectGithub } from "../api/queries";
 
 export function ConnectGithubButton() {
   const { user } = useUser();
   const { data } = useGithubStatus();
   const { mutate: disconnect, isPending } = useDisconnectGithub();
+  const { mutateAsync: createInstallUrl, isPending: isConnecting } = useGithubInstallUrl();
 
   if (!user) return null;
 
-  const appSlug = process.env.NEXT_PUBLIC_GITHUB_APP_NAME || "traceiq-official";
-  const installUrl = `https://github.com/apps/${appSlug}/installations/new?state=${user.id}`;
   const settingsUrl =
     data?.settings_url ||
     (data?.installation_id
       ? `https://github.com/settings/installations/${data.installation_id}`
-      : installUrl);
+      : "#");
+
+  const startConnection = async () => {
+    try {
+      const { url } = await createInstallUrl();
+      window.location.assign(url);
+    } catch (error) {
+      console.error("Could not start GitHub connection", error);
+    }
+  };
 
   if (data?.connected) {
     return (
@@ -52,10 +60,11 @@ export function ConnectGithubButton() {
     <Button
       variant="outline"
       className="h-9 w-full gap-2 rounded-xl border-border/70 px-3.5 text-xs font-semibold text-foreground shadow-none hover:bg-slate-50 sm:w-auto"
-      onClick={() => (window.location.href = installUrl)}
+      onClick={startConnection}
+      disabled={isConnecting}
     >
-      <GitBranch className="h-4 w-4 text-accent" />
-      Connect GitHub
+      {isConnecting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" /> : <GitBranch className="h-4 w-4 text-accent" />}
+      {isConnecting ? "Connecting…" : "Connect GitHub"}
     </Button>
   );
 }

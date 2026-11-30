@@ -17,8 +17,8 @@ import { Label } from "@/components/ui/label";
 import {
   useAddRepository,
   useGithubStatus,
+  useGithubInstallUrl,
   useAvailableGithubRepos,
-  useLinkGithubInstallation,
   AvailableGithubRepo,
 } from "../api/queries";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -34,7 +34,6 @@ import {
   Loader2,
   Sparkles,
   Settings,
-  Link as LinkIcon,
   Building2,
 } from "lucide-react";
 
@@ -57,7 +56,6 @@ export function AddRepositoryModal() {
   const [activeTab, setActiveTab] = useState<"github" | "manual">("github");
   const [searchQuery, setSearchQuery] = useState("");
   const [importingUrl, setImportingUrl] = useState<string | null>(null);
-  const [manualInstId, setManualInstId] = useState("153250411");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { activeWorkspaceId } = useWorkspaceStore();
@@ -73,14 +71,14 @@ export function AddRepositoryModal() {
       ? targetWorkspaceId
       : null;
 
-  const { data: githubStatus, refetch: refetchStatus } = useGithubStatus();
+  const { data: githubStatus } = useGithubStatus();
+  const { mutateAsync: createInstallUrl, isPending: isConnectingGithub } = useGithubInstallUrl();
   const {
     data: availableData,
     isLoading: isLoadingRepos,
     refetch: refetchAvailable,
   } = useAvailableGithubRepos(open && !!githubStatus?.connected);
   const { mutateAsync: addRepo, isPending: isManualPending } = useAddRepository();
-  const { mutateAsync: linkInst, isPending: isLinking } = useLinkGithubInstallation();
 
   const {
     register,
@@ -121,17 +119,14 @@ export function AddRepositoryModal() {
     }
   }
 
-  async function handleLinkManualInstallation() {
+  async function handleInstallGithub() {
     setErrorMessage(null);
-    const id = parseInt(manualInstId.trim(), 10);
-    if (!id || isNaN(id)) return;
     try {
-      await linkInst(id);
-      await refetchStatus();
-      await refetchAvailable();
+      const { url } = await createInstallUrl();
+      window.location.assign(url);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to link installation";
-      console.error("Failed to link installation:", err);
+      const msg = err instanceof Error ? err.message : "Failed to start GitHub connection";
+      console.error("Failed to start GitHub connection:", err);
       setErrorMessage(msg);
     }
   }
@@ -152,13 +147,11 @@ export function AddRepositoryModal() {
     }
   }
 
-  const appSlug = process.env.NEXT_PUBLIC_GITHUB_APP_NAME || "traceiq-official";
-  const connectUrl = `https://github.com/apps/${appSlug}/installations/new`;
   const settingsUrl =
     githubStatus?.settings_url ||
     (githubStatus?.installation_id
       ? `https://github.com/settings/installations/${githubStatus.installation_id}`
-      : connectUrl);
+      : "#");
 
   return (
     <Dialog
@@ -264,38 +257,12 @@ export function AddRepositoryModal() {
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <Button
                     className="gap-2 bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold"
-                    onClick={() => window.open(connectUrl, "_blank")}
+                    onClick={handleInstallGithub}
+                    disabled={isConnectingGithub}
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Install TraceIQ on GitHub
+                    {isConnectingGithub ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                    {isConnectingGithub ? "Opening GitHub…" : "Install TraceIQ on GitHub"}
                   </Button>
-                </div>
-
-                {/* Quick Link Existing Installation */}
-                <div className="pt-3 mt-2 border-t border-border/60 flex flex-col sm:flex-row items-center justify-center gap-2 text-xs">
-                  <span className="text-muted-foreground">Already installed on GitHub?</span>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      placeholder="Installation ID (e.g. 153250411)"
-                      value={manualInstId}
-                      onChange={(e) => setManualInstId(e.target.value)}
-                      className="h-8 text-xs w-44 bg-white"
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={isLinking || !manualInstId.trim()}
-                      onClick={handleLinkManualInstallation}
-                      className="h-8 text-xs font-semibold gap-1"
-                    >
-                      {isLinking ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <LinkIcon className="w-3 h-3" />
-                      )}
-                      Link Installation
-                    </Button>
-                  </div>
                 </div>
               </div>
             ) : (

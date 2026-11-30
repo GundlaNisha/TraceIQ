@@ -1,10 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import cached
 from app.core.deps import get_active_workspace_id, get_current_user
+from app.core.exceptions import ForbiddenError, NotFoundError
 from app.db.session import get_db
 from app.modules.auth.models.user import User
 from app.modules.impact.models.impact import AnalysisJob, ImpactResult
@@ -21,25 +23,65 @@ from app.modules.traceability.schemas.traceability import (
     TraceabilitySummary,
 )
 
-from app.core.cache import cached
-
 router = APIRouter(prefix="/api/v1/traceability", tags=["traceability"])
 
 
-def _traceability_cache_key(
+async def require_traceability_access(
     request: Request,
-    repository_id: str | None = None,
-    current_user: User | None = None,
-    **kwargs,
-) -> str:
-    target_ws = get_active_workspace_id(request)
-    if target_ws:
-        return f"ws:{target_ws}:traceability:{repository_id or 'all'}"
-    user_id = current_user.id if current_user else "anon"
-    return f"user:{user_id}:traceability:{repository_id or 'all'}"
+    repository_id: str | None = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    workspace_id = get_active_workspace_id(request)
+    if workspace_id:
+        member = await db.scalar(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.user_id == current_user.id,
+            )
+        )
+        if member is None:
+            raise ForbiddenError("Not a member of this workspace")
+    if not repository_id:
+        return
+    try:
+        repo_uuid = uuid.UUID(repository_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid repository ID") from exc
+    repository = await db.get(Repository, repo_uuid)
+    if repository is None:
+        raise NotFoundError("Repository not found")
+    if workspace_id and repository.workspace_id != workspace_id:
+        raise ForbiddenError("Repository does not belong to this workspace")
+    if repository.user_id == current_user.id:
+        return
+    if repository.workspace_id:
+        member = await db.scalar(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == repository.workspace_id,
+                WorkspaceMember.user_id == current_user.id,
+            )
+        )
+        if member is not None:
+            return
+    raise ForbiddenError("Not authorized to view this repository")
 
 
-@router.get("", response_model=TraceabilityMatrixResponse)
+def _traceability_cache_key(*args, **kwargs) -> str:
+    request = kwargs.get("request")
+    repository_id = kwargs.get("repository_id")
+    current_user = kwargs.get("current_user")
+    workspace_id = get_active_workspace_id(request)
+    if workspace_id:
+        return f"ws:{workspace_id}:traceability:{repository_id or 'all'}"
+    return f"user:{current_user.id}:traceability:{repository_id or 'all'}"
+
+
+@router.get(
+    "",
+    response_model=TraceabilityMatrixResponse,
+    dependencies=[Depends(require_traceability_access)],
+)
 @cached(ttl=300, key_builder=_traceability_cache_key)
 async def get_traceability_matrix(
     request: Request,
@@ -52,6 +94,39 @@ async def get_traceability_matrix(
     Impact Analyses, PR Reviews, and Compliance Verification.
     """
     target_ws = get_active_workspace_id(request)
+    repository_uuid: uuid.UUID | None = None
+
+    if target_ws:
+        member = await db.scalar(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == target_ws,
+                WorkspaceMember.user_id == current_user.id,
+            )
+        )
+        if member is None:
+            raise ForbiddenError("Not a member of this workspace")
+
+    if repository_id:
+        try:
+            repository_uuid = uuid.UUID(repository_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid repository ID") from exc
+        repository = await db.get(Repository, repository_uuid)
+        if repository is None:
+            raise NotFoundError("Repository not found")
+        if target_ws and repository.workspace_id != target_ws:
+            raise ForbiddenError("Repository does not belong to this workspace")
+        if repository.user_id != current_user.id:
+            if not repository.workspace_id:
+                raise ForbiddenError("Not authorized to view this repository")
+            member = await db.scalar(
+                select(WorkspaceMember.id).where(
+                    WorkspaceMember.workspace_id == repository.workspace_id,
+                    WorkspaceMember.user_id == current_user.id,
+                )
+            )
+            if member is None:
+                raise ForbiddenError("Not authorized to view this repository")
 
     # 1. Query Requirements with Repository
     req_stmt = (
@@ -61,12 +136,8 @@ async def get_traceability_matrix(
 
     if target_ws:
         req_stmt = req_stmt.where(Requirement.workspace_id == target_ws)
-    elif repository_id:
-        try:
-            repo_uuid = uuid.UUID(repository_id)
-            req_stmt = req_stmt.where(Requirement.repository_id == repo_uuid)
-        except ValueError:
-            pass
+    elif repository_uuid:
+        req_stmt = req_stmt.where(Requirement.repository_id == repository_uuid)
     else:
         user_ws_subq = select(WorkspaceMember.workspace_id).where(
             WorkspaceMember.user_id == current_user.id
@@ -76,12 +147,8 @@ async def get_traceability_matrix(
             | (Requirement.workspace_id.in_(user_ws_subq))
         )
 
-    if repository_id and target_ws:
-        try:
-            repo_uuid = uuid.UUID(repository_id)
-            req_stmt = req_stmt.where(Requirement.repository_id == repo_uuid)
-        except ValueError:
-            pass
+    if repository_uuid and target_ws:
+        req_stmt = req_stmt.where(Requirement.repository_id == repository_uuid)
 
     req_stmt = req_stmt.order_by(desc(Requirement.updated_at))
     req_res = await db.execute(req_stmt)

@@ -208,26 +208,15 @@ export function useUpdateRepoSettings() {
   });
 }
 
-// LINK GITHUB INSTALLATION MANUALLY
-export function useLinkGithubInstallation() {
+// Create a server-bound single-use state before starting GitHub installation.
+export function useGithubInstallUrl() {
   const { fetchApi } = useApiClient();
-  const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async (installationId: number) => {
-      const res = await fetchApi(
-        `/api/v1/github/link-installation?installation_id=${installationId}`,
-        {
-          method: "POST",
-        }
-      );
-      if (!res.ok) throw new Error("Failed to link GitHub installation");
+    mutationFn: async () => {
+      const res = await fetchApi("/api/v1/github/install-state", {});
+      if (!res.ok) throw new Error("Could not start GitHub connection. Please retry.");
       return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["github_status"] });
-      qc.invalidateQueries({ queryKey: ["github_available_repos"] });
-      qc.invalidateQueries({ queryKey: ["repositories"] });
     },
   });
 }

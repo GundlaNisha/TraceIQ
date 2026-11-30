@@ -64,7 +64,7 @@ class CacheService:
                 "socket_timeout": 2.0,
             }
             if settings.redis_url.startswith("rediss://"):
-                extra_kwargs["ssl_cert_reqs"] = ssl.CERT_NONE
+                extra_kwargs["ssl_cert_reqs"] = ssl.CERT_REQUIRED
 
             self._client = aioredis.from_url(settings.redis_url, **extra_kwargs)
         return self._client
@@ -80,7 +80,7 @@ class CacheService:
             return json.loads(raw)
         except Exception as e:
             if self._is_connected:
-                logger.warning(f"Redis cache GET failure for key '{full_key}': {e}. Gracefully skipping cache.")
+                logger.warning("Redis cache GET failed; gracefully skipping cache (%s).", type(e).__name__)
                 self._is_connected = False
             return None
 
@@ -94,7 +94,7 @@ class CacheService:
             return True
         except Exception as e:
             if self._is_connected:
-                logger.warning(f"Redis cache SET failure for key '{full_key}': {e}.")
+                logger.warning("Redis cache SET failed (%s).", type(e).__name__)
                 self._is_connected = False
             return False
 
@@ -104,7 +104,7 @@ class CacheService:
             serialized = json.dumps(value, cls=EnhancedJSONEncoder)
             return await self.set_raw(key, serialized, ttl=ttl)
         except Exception as e:
-            logger.warning(f"Failed to serialize value for key '{key}': {e}")
+            logger.warning("Failed to serialize cache value (%s).", type(e).__name__)
             return False
 
     async def delete(self, key: str) -> bool:
@@ -115,7 +115,7 @@ class CacheService:
             res = await client.delete(full_key)
             return bool(res)
         except Exception as e:
-            logger.warning(f"Redis cache DELETE failure for key '{full_key}': {e}.")
+            logger.warning("Redis cache DELETE failed (%s).", type(e).__name__)
             return False
 
     async def pop(self, key: str) -> Any | None:
@@ -138,10 +138,10 @@ class CacheService:
                 raw = res[0] if res else None
                 return json.loads(raw) if raw is not None else None
             except Exception as e:
-                logger.warning(f"Redis cache POP pipeline failure for '{full_key}': {e}.")
+                logger.warning("Redis cache POP pipeline failed (%s).", type(e).__name__)
                 return None
         except Exception as e:
-            logger.warning(f"Redis cache POP failure for key '{full_key}': {e}.")
+            logger.warning("Redis cache POP failed (%s).", type(e).__name__)
             return None
 
     async def acquire_lock(self, lock_key: str, ttl: int = 15) -> str | None:
@@ -156,7 +156,7 @@ class CacheService:
             self._is_connected = True
             return token if acquired else None
         except Exception as e:
-            logger.warning(f"Redis acquire_lock failure for '{full_key}': {e}.")
+            logger.warning("Redis lock acquisition failed (%s).", type(e).__name__)
             return None
 
     async def release_lock(self, lock_key: str, lock_token: str) -> None:
@@ -170,7 +170,7 @@ class CacheService:
             client = self._get_client()
             await client.eval(lua, 1, full_key, lock_token)
         except Exception as e:
-            logger.warning(f"Redis release_lock failure for '{full_key}': {e}.")
+            logger.warning("Redis lock release failed (%s).", type(e).__name__)
 
     async def delete_pattern(self, pattern: str) -> int:
         """Atomically find and delete all keys matching pattern using non-blocking SCAN.
@@ -196,7 +196,7 @@ class CacheService:
                 logger.info(f"Invalidated {deleted_count} cache keys matching '{full_pattern}'.")
             return deleted_count
         except Exception as e:
-            logger.warning(f"Redis cache DELETE_PATTERN failure for '{full_pattern}': {e}.")
+            logger.warning("Redis cache invalidation failed (%s).", type(e).__name__)
             return 0
 
     async def invalidate_workspace(self, workspace_id: str | UUID, sub_resource: str | None = None) -> int:
@@ -288,6 +288,13 @@ def cached(
                 }
                 key = build_cache_key(formatted_prefix, **filter_kwargs)
 
+            # Route authorization often runs inside the wrapped function, after
+            # this cache lookup. Never let one authenticated principal reuse a
+            # response cached by another principal, even for workspace keys.
+            principal_id = getattr(kwargs.get("current_user"), "id", None)
+            if principal_id is not None:
+                key = f"{key}:principal:{principal_id}"
+
             # 1. Attempt cache lookup
             cached_data = await cache.get(key)
             if cached_data is not None:
@@ -302,7 +309,7 @@ def cached(
                     raw_json = json.dumps(result, cls=EnhancedJSONEncoder)
                     asyncio.create_task(cache.set_raw(key, raw_json, ttl=ttl))
                 except Exception as e:
-                    logger.warning(f"Failed to serialize result for cache key '{key}': {e}")
+                    logger.warning("Failed to serialize cached endpoint result (%s).", type(e).__name__)
 
             return result
 

@@ -64,7 +64,7 @@ async def sync_workspace_repository(
         )
     )
     await db.commit()
-    await cache.delete(f"repo:{repo.id}:detail")
+    await cache.delete_pattern(f"repo:{repo.id}:detail*")
     await cache.invalidate_workspace(actor.workspace_id, "repos")
 
     from app.workers.repo_sync import sync_repository

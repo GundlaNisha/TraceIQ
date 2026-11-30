@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -7,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.http import read_limited_body
 from app.db.session import get_db
 from app.modules.repository.models.repo import Repository
 from app.modules.review.models.rev_models import PRReview
@@ -40,7 +42,7 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
             status_code=500, detail="Server webhook configuration error"
         )
 
-    payload_body = await request.body()
+    payload_body = await read_limited_body(request, 2 * 1024 * 1024)
     signature_header = request.headers.get("X-Hub-Signature-256", "")
 
     if not verify_signature(payload_body, signature_header, secret):
@@ -48,7 +50,10 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid signature")
 
     event = request.headers.get("X-GitHub-Event", "")
-    payload = await request.json()
+    try:
+        payload = json.loads(payload_body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid webhook JSON") from exc
 
     # CI live-update events: acknowledge so GitHub keeps delivering.
     # The frontend polls GET /pull-requests/checks (30s stale) for fresh state.
@@ -118,7 +123,7 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
 
                         try:
                             from app.core.cache import cache
-                            await cache.delete(f"repo:{repo.id}:detail")
+                            await cache.delete_pattern(f"repo:{repo.id}:detail*")
                             if repo.workspace_id:
                                 await cache.invalidate_workspace(repo.workspace_id)
                             if repo.user_id:

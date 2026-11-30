@@ -1,19 +1,5 @@
 import { MetadataRoute } from "next";
-
-const DOC_SECTIONS = [
-  "getting-started",
-  "architecture",
-  "working",
-  "core-concepts",
-  "ai-agent",
-  "jira-integration",
-  "user-guides",
-  "project-structure",
-  "api-reference",
-  "contributing",
-  "deployment",
-  "troubleshooting",
-];
+import { DOC_SECTIONS } from "@/lib/docs-metadata";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://traceiqoffi.vercel.app").replace(/\/+$/, "");
@@ -30,13 +16,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${baseUrl}/docs`,
       lastModified: currentDate,
       changeFrequency: "weekly",
-      priority: 0.9,
+      priority: 0.95,
     },
     ...DOC_SECTIONS.map((section) => ({
       url: `${baseUrl}/docs?section=${section}`,
       lastModified: currentDate,
       changeFrequency: "weekly" as const,
-      priority: section === "ai-agent" || section === "jira-integration" ? 0.85 : 0.8,
+      priority:
+        section === "ai-agent" || section === "jira-integration" || section === "mcp-server"
+          ? 0.9
+          : 0.85,
     })),
     {
       url: `${baseUrl}/contact`,
@@ -52,18 +41,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${baseUrl}/terms`,
-      lastModified: currentDate,
-      changeFrequency: "monthly",
-      priority: 0.7,
-    },
-    {
-      url: `${baseUrl}/login`,
-      lastModified: currentDate,
-      changeFrequency: "monthly",
-      priority: 0.7,
-    },
-    {
-      url: `${baseUrl}/signup`,
       lastModified: currentDate,
       changeFrequency: "monthly",
       priority: 0.7,

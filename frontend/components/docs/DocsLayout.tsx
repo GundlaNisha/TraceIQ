@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { DocsNav } from "./DocsNav";
 import { DocsSidebar, DOCS_NAV_GROUPS } from "./DocsSidebar";
 import { DocsSearchModal } from "./DocsSearchModal";
@@ -118,24 +119,42 @@ const TOC_MAP: Record<string, TOCItem[]> = {
 // Flat list of all sections for pagination
 const ALL_SECTIONS = DOCS_NAV_GROUPS.flatMap((g) => g.items);
 
-export function DocsLayout() {
-  const [activeSection, setActiveSection] = useState<string>("getting-started");
+interface DocsLayoutProps {
+  initialSection?: string;
+}
+
+export function DocsLayout({ initialSection = "getting-started" }: DocsLayoutProps) {
+  const [activeSection, setActiveSection] = useState<string>(
+    initialSection && TOC_MAP[initialSection] ? initialSection : "getting-started"
+  );
   const [searchModalOpen, setSearchModalOpen] = useState(false);
 
-  // Sync hash/query on load
+  // Sync hash/query on load and popstate
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const sec = params.get("section");
-    if (sec && TOC_MAP[sec]) {
-      setActiveSection(sec);
-    }
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const sec = params.get("section");
+      if (sec && TOC_MAP[sec]) {
+        setActiveSection(sec);
+      } else if (!sec) {
+        setActiveSection("getting-started");
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
   }, []);
 
   const handleSelectSection = (id: string) => {
     setActiveSection(id);
     window.scrollTo({ top: 0, behavior: "smooth" });
     const url = new URL(window.location.href);
-    url.searchParams.set("section", id);
+    if (id === "getting-started") {
+      url.searchParams.delete("section");
+    } else {
+      url.searchParams.set("section", id);
+    }
     window.history.pushState({}, "", url.toString());
   };
 
@@ -187,8 +206,12 @@ export function DocsLayout() {
           {/* Chapter Pagination Footer */}
           <div className="mt-16 pt-8 border-t border-[#1B2A4A]/10 flex items-center justify-between gap-4">
             {prevSection ? (
-              <button
-                onClick={() => handleSelectSection(prevSection.id)}
+              <Link
+                href={prevSection.id === "getting-started" ? "/docs" : `/docs?section=${prevSection.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectSection(prevSection.id);
+                }}
                 className="flex items-center gap-2 p-3 rounded-xl bg-white border border-[#1B2A4A]/10 hover:border-[#1B2A4A]/30 text-left transition-all shadow-2xs group"
               >
                 <ChevronLeft className="w-4 h-4 text-muted group-hover:text-foreground" />
@@ -196,12 +219,16 @@ export function DocsLayout() {
                   <span className="text-[10px] font-mono uppercase text-muted block">Previous</span>
                   <span className="font-serif font-bold text-xs text-[#111111]">{prevSection.label}</span>
                 </div>
-              </button>
+              </Link>
             ) : <div />}
 
             {nextSection && (
-              <button
-                onClick={() => handleSelectSection(nextSection.id)}
+              <Link
+                href={`/docs?section=${nextSection.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectSection(nextSection.id);
+                }}
                 className="flex items-center gap-2 p-3 rounded-xl bg-white border border-[#1B2A4A]/10 hover:border-[#1B2A4A]/30 text-right transition-all shadow-2xs group"
               >
                 <div>
@@ -209,7 +236,7 @@ export function DocsLayout() {
                   <span className="font-serif font-bold text-xs text-[#111111]">{nextSection.label}</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-muted group-hover:text-foreground" />
-              </button>
+              </Link>
             )}
           </div>
         </main>

@@ -48,6 +48,13 @@ const FEED_ITEMS: FeedEntry[] = [
     category: "Documentation",
   },
   {
+    title: "Model Context Protocol (MCP) Server & Governed Tools",
+    path: "/docs?section=mcp-server",
+    description:
+      "Dual-transport (stdio & SSE) MCP server with 28 governed tools, OAuth 2.1 RFC 9728 standards, and two-step human approval gates.",
+    category: "Integrations",
+  },
+  {
     title: "TraceIQ REST API Reference",
     path: "/docs?section=api-reference",
     description:

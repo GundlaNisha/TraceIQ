@@ -125,9 +125,11 @@ export function DocsNav({ onOpenSearch, activeSection, onSelectSection }: Props)
                 </h5>
                 <div className="space-y-0.5">
                   {group.items.map((item) => (
-                    <button
+                    <Link
                       key={item.id}
-                      onClick={() => {
+                      href={item.id === "getting-started" ? "/docs" : `/docs?section=${item.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
                         onSelectSection(item.id);
                         setMobileDrawerOpen(false);
                       }}
@@ -148,7 +150,7 @@ export function DocsNav({ onOpenSearch, activeSection, onSelectSection }: Props)
                           {item.badge}
                         </span>
                       )}
-                    </button>
+                    </Link>
                   ))}
                 </div>
               </div>

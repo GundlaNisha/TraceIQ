@@ -1,6 +1,20 @@
+import type { Metadata } from "next";
 import { SignUp } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Sign Up",
+  description:
+    "Create your TraceIQ account to begin analyzing code impact blast radius, managing Jira requirements, and running AI reviews.",
+  alternates: {
+    canonical: "/sign-up",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
 
 export default function SignUpPage() {
   return (

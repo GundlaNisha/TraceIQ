@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { LandingNav } from "@/components/landing/LandingNav";
@@ -11,6 +12,26 @@ import { WorkflowSection } from "@/components/landing/WorkflowSection";
 import { TechCredibilityStrip } from "@/components/landing/TechCredibilityStrip";
 import { FinalCTASection } from "@/components/landing/FinalCTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
+
+export const metadata: Metadata = {
+  title: "TraceIQ — Autonomous Code Impact, AI Coding Agent & PR Review Intelligence",
+  description:
+    "Enterprise AI platform for 2-hop AST code impact blast radius analysis, LangGraph AI coding agent, zero-click Jira OAuth 2.0 sync, and CI-correlated GitHub pull request reviews.",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+};
 
 export default async function RootPage() {
   const { userId } = await auth();

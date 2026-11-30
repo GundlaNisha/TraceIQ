@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   BookOpen,
   Layers,
@@ -157,9 +158,13 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
               {group.items.map((item) => {
                 const isActive = activeSection === item.id;
                 return (
-                  <button
+                  <Link
                     key={item.id}
-                    onClick={() => onSelectSection(item.id)}
+                    href={item.id === "getting-started" ? "/docs" : `/docs?section=${item.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onSelectSection(item.id);
+                    }}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                       isActive
                         ? "bg-accent text-white font-semibold shadow-xs"
@@ -184,7 +189,7 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
                         {item.badge}
                       </span>
                     )}
-                  </button>
+                  </Link>
                 );
               })}
             </div>

@@ -1,6 +1,20 @@
+import type { Metadata } from "next";
 import { SignIn } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Sign In",
+  description:
+    "Sign in to TraceIQ with Clerk to access AST impact analysis, Jira sync, and AI coding agent workflows.",
+  alternates: {
+    canonical: "/sign-in",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
 
 export default function SignInPage() {
   return (

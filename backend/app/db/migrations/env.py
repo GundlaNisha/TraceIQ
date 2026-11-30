@@ -82,6 +82,11 @@ def do_run_migrations(connection: Connection) -> None:
     )
 
     with context.begin_transaction():
+        if connection.dialect.name == "postgresql":
+            # Serialize startup migrations when multiple app instances deploy together.
+            connection.exec_driver_sql(
+                "SELECT pg_advisory_xact_lock(23799051638430033)"
+            )
         context.run_migrations()
 
 

@@ -8,9 +8,9 @@ Create Date: 2026-08-07 22:25:54.725914
 
 from collections.abc import Sequence
 
-import pgvector
 import sqlalchemy as sa
 from alembic import op
+from pgvector.sqlalchemy import Vector
 
 # revision identifiers, used by Alembic.
 revision: str = "7a0568631963"
@@ -131,7 +131,7 @@ def upgrade() -> None:
     op.create_table(
         "code_embeddings",
         sa.Column("chunk_id", sa.UUID(), nullable=False),
-        sa.Column("embedding", pgvector.sqlalchemy.Vector(dim=384), nullable=False),  # type: ignore
+        sa.Column("embedding", Vector(dim=384), nullable=False),
         sa.Column(
             "id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False
         ),

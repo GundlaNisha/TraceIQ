@@ -46,7 +46,7 @@ export function useCreateAgentSession() {
   return useMutation<
     AgentSession,
     Error,
-    { workspace_id?: string | null; repository_id?: string | null; requirement_id?: string | null; title?: string }
+    { workspace_id?: string | null; repository_id?: string | null; requirement_id?: string | null; title?: string; execution_mode?: "autonomous" | "permission" }
   >({
     mutationFn: async (payload) => {
       const cleanPayload: Record<string, any> = {
@@ -55,6 +55,7 @@ export function useCreateAgentSession() {
       if (payload.workspace_id) cleanPayload.workspace_id = payload.workspace_id;
       if (payload.repository_id) cleanPayload.repository_id = payload.repository_id;
       if (payload.requirement_id) cleanPayload.requirement_id = payload.requirement_id;
+      if (payload.execution_mode) cleanPayload.execution_mode = payload.execution_mode;
 
       const res = await fetchApi(`/api/v1/agent/sessions`, {
         method: "POST",
@@ -149,7 +150,7 @@ export function useUpdateAgentSession() {
   return useMutation<
     AgentSession,
     Error,
-    { sessionId: string; title?: string; status?: string; repository_id?: string; requirement_id?: string }
+    { sessionId: string; title?: string; status?: string; repository_id?: string; requirement_id?: string; execution_mode?: "autonomous" | "permission" }
   >({
     mutationFn: async ({ sessionId, ...payload }) => {
       const res = await fetchApi(`/api/v1/agent/sessions/${sessionId}`, {

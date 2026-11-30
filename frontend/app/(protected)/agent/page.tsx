@@ -8,8 +8,6 @@ import {
   Send,
   MessageSquare,
   Bot,
-  PanelRightClose,
-  PanelRightOpen,
   PanelLeftClose,
   PanelLeftOpen,
   FolderGit2,
@@ -24,6 +22,11 @@ import {
   RefreshCw,
   Pencil,
   Check,
+  ListFilter,
+  MapPin,
+  Network,
+  FlaskConical,
+  FileText,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useRepositories, useResyncRepository } from "@/features/repositories/api/queries";
@@ -41,16 +44,17 @@ import {
 } from "@/features/agent/api/queries";
 import { useAgentStream } from "@/features/agent/hooks/useAgentStream";
 import { AgentChatThread } from "@/features/agent/components/AgentChatThread";
-import { AgentContextInspector } from "@/features/agent/components/AgentContextInspector";
 import { AgentMentionMenu, type MentionItem } from "@/features/agent/components/AgentMentionMenu";
 import type { TaggedEntity } from "@/features/agent/types";
 
 const QUICK_ACTIONS = [
-  { label: "📍 Find Starting Points", prompt: "Where should I start in the codebase to implement this requirement?" },
-  { label: "💥 Check Blast Radius", prompt: "What is the estimated blast radius and downstream dependencies for this change?" },
-  { label: "🛡️ Pre-Review Standards", prompt: "Run an automated pre-review audit against our coding standards and security policies." },
-  { label: "🧪 Check Missing Tests", prompt: "Identify any missing unit test coverage gaps for the affected functions." },
-  { label: "📝 Draft PR Description", prompt: "Generate a production-ready Pull Request description linked to this requirement." },
+  { label: "Open pull requests", prompt: "List the open pull requests in this repository.", icon: GitPullRequest, tone: "text-violet-700 bg-violet-50" },
+  { label: "Analyze requirement", prompt: "Review and analyze this requirement against the repository.", icon: Layers, tone: "text-blue-700 bg-blue-50" },
+  { label: "Find starting points", prompt: "Where should I start in the codebase to implement this requirement?", icon: MapPin, tone: "text-emerald-700 bg-emerald-50" },
+  { label: "Check blast radius", prompt: "What is the estimated blast radius and downstream dependencies for this change?", icon: Network, tone: "text-amber-700 bg-amber-50" },
+  { label: "Pre-review standards", prompt: "Run an automated pre-review audit against our coding standards and security policies.", icon: ShieldCheck, tone: "text-rose-700 bg-rose-50" },
+  { label: "Find test gaps", prompt: "Identify any missing unit test coverage gaps for the affected functions.", icon: FlaskConical, tone: "text-cyan-700 bg-cyan-50" },
+  { label: "Draft PR description", prompt: "Generate a production-ready Pull Request description linked to this requirement.", icon: FileText, tone: "text-orange-700 bg-orange-50" },
 ];
 
 const PHASE_LABELS: Record<string, string> = {
@@ -60,6 +64,13 @@ const PHASE_LABELS: Record<string, string> = {
   reviewing: "Reviewing",
   drafting_pr: "Drafting PR",
   drafting: "Drafting PR",
+  listing_pull_requests: "Listing pull requests",
+  analyzing_requirement: "Analyzing requirement",
+  analysis_queued: "Analysis queued",
+  analysis_completed: "Analysis complete",
+  analysis_failed: "Analysis failed",
+  analysis_unavailable: "Analysis unavailable",
+  needs_requirement: "Needs requirement",
   awaiting_starting_point_approval: "Waiting for approval",
   awaiting_pr_approval: "Waiting for approval",
   awaiting_confirm_review_standards: "Waiting for approval",
@@ -69,6 +80,9 @@ const PHASE_LABELS: Record<string, string> = {
   needs_repository: "Needs repository",
   needs_indexing: "Indexing required",
   needs_diff: "Needs diff",
+  github_not_connected: "GitHub not connected",
+  github_unavailable: "GitHub unavailable",
+  task_rejected: "Task declined",
   starting_points_rejected: "Rejected",
   review_rejected: "Rejected",
   completed: "Done",
@@ -79,10 +93,10 @@ export default function AgentPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
   const [inputContent, setInputContent] = useState("");
-  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [isSessionSidebarOpen, setIsSessionSidebarOpen] = useState(true);
   const [sessionSearch, setSessionSearch] = useState("");
   const [optimisticUserMessage, setOptimisticUserMessage] = useState<string | null>(null);
+  const [executionMode, setExecutionMode] = useState<"autonomous" | "permission">("permission");
 
   // Queries — respect active workspace (Personal = null -> fetch all accessible repos)
   const { data: repositories = [], isFetched: reposFetched } = useRepositories(
@@ -198,6 +212,7 @@ export default function AgentPage() {
         repository_id: activeRepositoryId,
         requirement_id: selectedReqId,
         title: initialTitle,
+        execution_mode: executionMode,
       });
       setSelectedSessionId(newSession.id);
     } catch (err) {
@@ -261,6 +276,7 @@ export default function AgentPage() {
       id: item.id,
       label: item.label,
       name: item.label,
+      repository_id: item.type === "pr" ? item.raw?.repository_id : undefined,
     };
     setTaggedEntities((prev) => {
       if (prev.some((e) => e.type === newEntity.type && e.id === newEntity.id)) {
@@ -315,7 +331,7 @@ export default function AgentPage() {
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend !== undefined ? textToSend : inputContent).trim();
-    if (!text || sendMessageMutation.isPending) return;
+    if (!text || sendMessageMutation.isPending || updateSessionMutation.isPending) return;
 
     let currentSessionId = selectedSessionId;
     if (!currentSessionId) {
@@ -329,6 +345,7 @@ export default function AgentPage() {
           repository_id: activeRepositoryId,
           requirement_id: selectedReqId,
           title: text.slice(0, 35).trim() || "New Chat",
+          execution_mode: executionMode,
         });
         currentSessionId = newSession.id;
         setSelectedSessionId(newSession.id);
@@ -346,7 +363,7 @@ export default function AgentPage() {
 
     try {
       try {
-        startStream();
+        startStream(currentSessionId);
       } catch (streamErr) {
         console.warn("Stream start error:", streamErr);
       }
@@ -359,7 +376,7 @@ export default function AgentPage() {
         requirement_id: selectedReqId || undefined,
       });
 
-      await refetchSessionDetail();
+      if (selectedSessionId) await refetchSessionDetail();
     } catch (err) {
       console.error("Failed to send message:", err);
       stopStream();
@@ -402,9 +419,22 @@ export default function AgentPage() {
     }
   };
 
+  const handleExecutionModeChange = async (mode: "autonomous" | "permission") => {
+    setExecutionMode(mode);
+    if (!selectedSessionId) return;
+    try {
+      await updateSessionMutation.mutateAsync({ sessionId: selectedSessionId, execution_mode: mode });
+    } catch (err) {
+      console.error("Failed to update execution mode:", err);
+    }
+  };
+
+  useEffect(() => {
+    if (sessionDetail?.session.execution_mode) setExecutionMode(sessionDetail.session.execution_mode);
+  }, [sessionDetail?.session.id, sessionDetail?.session.execution_mode]);
+
   const activeRepo = repositories.find((r: any) => r.id === activeRepositoryId);
   const activeReq = requirements.find((r: any) => r.id === selectedReqId || r.jira_issue_key === selectedReqId);
-  const startingPointsCount = sessionDetail?.session.context_metadata?.starting_points?.length || 0;
 
   const filteredSessions = sessions.filter((sess) =>
     sess.title.toLowerCase().includes(sessionSearch.toLowerCase())
@@ -666,9 +696,10 @@ export default function AgentPage() {
                     const label = prNum ? `PR #${prNum}: ${prTitle}` : prTitle;
                     const newEntity: TaggedEntity = {
                       type: "pr",
-                      id: String(matchedPr.id || prNum || ""),
+                      id: String(prNum || matchedPr.id || ""),
                       label,
                       name: label,
+                      repository_id: matchedPr.repository_id,
                     };
                     setTaggedEntities((prev) =>
                       prev.some((t) => t.type === "pr" && t.id === newEntity.id)
@@ -696,32 +727,6 @@ export default function AgentPage() {
               </select>
             </div>
 
-            {/* Toggle Inspector */}
-            <button
-              type="button"
-              onClick={() => setIsInspectorOpen(!isInspectorOpen)}
-              className={`relative rounded-lg border px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition shadow-2xs cursor-pointer ${
-                isInspectorOpen
-                  ? "bg-accent text-white border-accent shadow-xs"
-                  : "bg-white text-muted-foreground border-border/70 hover:text-accent hover:border-accent/40"
-              }`}
-              title="Toggle Context & Artifact Inspector"
-            >
-              {isInspectorOpen ? (
-                <>
-                  <PanelRightClose className="h-3 w-3" />
-                  <span className="hidden sm:inline">Inspector</span>
-                </>
-              ) : (
-                <>
-                  <PanelRightOpen className="h-3 w-3" />
-                  <span className="hidden sm:inline">Inspector</span>
-                  {startingPointsCount > 0 && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  )}
-                </>
-              )}
-            </button>
           </div>
         </div>
 
@@ -775,26 +780,47 @@ export default function AgentPage() {
           </div>
         )}
 
-        {/* Minimal Quick Action Suggestion Chips */}
-        <div className="border-t border-border/60 bg-white/70 px-3 py-1.5 shrink-0">
-          <div className="max-w-4xl lg:max-w-5xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {QUICK_ACTIONS.map((action, i) => (
+        {/* Quick task launcher */}
+        <div className="border-t border-border/60 bg-[#FAF8F5]/75 px-3 py-2 shrink-0">
+          <div className="max-w-4xl lg:max-w-5xl mx-auto">
+            <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <ListFilter className="h-3 w-3" /> Suggested tasks
+            </div>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {QUICK_ACTIONS.map((action) => (
               <button
-                key={i}
+                key={action.label}
                 type="button"
                 onClick={() => handleSendMessage(action.prompt)}
-                disabled={sendMessageMutation.isPending}
-                className="shrink-0 rounded-full border border-border/70 bg-white px-2.5 py-0.5 text-[11px] font-medium text-foreground hover:border-accent hover:text-accent hover:bg-slate-50 shadow-2xs transition disabled:opacity-50 cursor-pointer"
+                disabled={sendMessageMutation.isPending || updateSessionMutation.isPending}
+                title={action.prompt}
+                className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-border/70 bg-white py-1.5 pl-1.5 pr-3 text-[11px] font-medium text-foreground shadow-2xs transition-colors hover:border-accent/50 hover:bg-slate-50 hover:shadow-sm active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
               >
-                {action.label}
+                <span className={`grid h-6 w-6 place-items-center rounded-lg ${action.tone}`}><action.icon aria-hidden="true" className="h-3.5 w-3.5" /></span>
+                <span>{action.label}</span>
               </button>
             ))}
+            </div>
           </div>
         </div>
 
         {/* Minimal Bottom Input Area */}
         <div className="relative border-t border-border/60 bg-white/95 p-3 backdrop-blur-md shrink-0">
           <div className="max-w-4xl lg:max-w-5xl mx-auto space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <label htmlFor="agent-execution-mode" className="font-medium text-muted-foreground">Execution mode</label>
+              <select
+                id="agent-execution-mode"
+                value={executionMode}
+                onChange={(event) => handleExecutionModeChange(event.target.value as "autonomous" | "permission")}
+                disabled={sendMessageMutation.isPending || updateSessionMutation.isPending}
+                className="rounded-md border border-border bg-white px-2 py-1 text-xs text-foreground"
+                title="Permission mode asks before running each agent task. Autonomous mode runs it immediately."
+              >
+                <option value="permission">Permission required</option>
+                <option value="autonomous">Autonomous</option>
+              </select>
+            </div>
             {/* Mention Menu */}
             <AgentMentionMenu
               isOpen={isMentionOpen}
@@ -879,13 +905,13 @@ export default function AgentPage() {
                 }}
                 placeholder="Ask the AI agent... Type @ to reference repos or stories"
                 rows={1}
-                disabled={sendMessageMutation.isPending}
+                disabled={sendMessageMutation.isPending || updateSessionMutation.isPending}
                 className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none resize-none py-1 leading-relaxed"
               />
 
               <button
                 type="submit"
-                disabled={!inputContent.trim() || sendMessageMutation.isPending}
+                disabled={!inputContent.trim() || sendMessageMutation.isPending || updateSessionMutation.isPending}
                 className="rounded-lg bg-accent p-2 text-white hover:bg-accent/90 transition disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs shrink-0 cursor-pointer"
               >
                 {sendMessageMutation.isPending ? (
@@ -899,14 +925,30 @@ export default function AgentPage() {
         </div>
       </div>
 
-      {/* 3. Right Sidebar: Compact Context & Artifact Inspector */}
-      <AgentContextInspector
-        sessionDetail={sessionDetail}
-        requirementTitle={activeReq?.title}
-        jiraKey={activeReq?.jira_issue_key || undefined}
-        isOpen={isInspectorOpen}
-        onToggle={() => setIsInspectorOpen(!isInspectorOpen)}
-      />
+      {sessionDetail?.pending_approval?.action_type === "confirm_agent_task" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="agent-task-approval-title">
+          <div className="w-full max-w-lg rounded-2xl border border-border bg-white p-6 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-amber-50 p-2 text-amber-700"><ShieldCheck className="h-5 w-5" /></div>
+              <div>
+                <h2 id="agent-task-approval-title" className="text-base font-semibold">Approve agent task?</h2>
+                <p className="mt-2 text-sm text-muted-foreground">{sessionDetail.pending_approval.payload.summary}</p>
+                {sessionDetail.pending_approval.payload.request && (
+                  <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-foreground">“{sessionDetail.pending_approval.payload.request}”</p>
+                )}
+                {sessionDetail.pending_approval.payload.pull_request_numbers?.length > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">Pull request: {sessionDetail.pending_approval.payload.pull_request_numbers.map((n: number) => `#${n}`).join(", ")}</p>
+                )}
+                <p className="mt-3 text-xs text-muted-foreground">The agent will use the selected repository and requirement context to run this task.</p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button onClick={() => handleReject()} disabled={submitApprovalMutation.isPending} className="rounded-lg border border-border px-3 py-2 text-sm">Decline</button>
+              <button onClick={() => handleApprove()} disabled={submitApprovalMutation.isPending} className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white">Approve and run</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

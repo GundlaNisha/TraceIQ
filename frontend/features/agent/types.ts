@@ -3,6 +3,7 @@ export interface TaggedEntity {
   id: string;
   label: string;
   name?: string;
+  repository_id?: string;
   details?: string;
 }
 
@@ -15,6 +16,7 @@ export interface AgentSession {
   title: string;
   status: string;
   current_phase: string;
+  execution_mode: "autonomous" | "permission";
   context_metadata?: Record<string, any>;
   created_at: string;
   updated_at: string;

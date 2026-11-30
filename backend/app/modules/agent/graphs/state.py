@@ -32,3 +32,9 @@ class AgentState(TypedDict):
     # Pasted unified diff supplied with the triggering message (```diff fences
     # or a tagged PR with stored patches). Consumed by the pre-review node.
     diff_text: Optional[str]
+    execution_mode: Optional[str]
+    task_intent: Optional[str]
+    task_summary: Optional[str]
+    pr_numbers: Optional[list[int]]
+    user_id: Optional[str]
+    pr_review_id: Optional[str]

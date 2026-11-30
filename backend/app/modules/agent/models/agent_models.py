@@ -36,6 +36,9 @@ class AgentSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     current_phase: Mapped[str] = mapped_column(
         String(50), nullable=False, default="exploring"
     )  # exploring | starting_point_confirmed | reviewing | drafting | completed
+    execution_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="permission"
+    )
     context_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     @property

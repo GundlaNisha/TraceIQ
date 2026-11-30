@@ -94,7 +94,7 @@ export function AgentMentionMenu({
           : pr.state || "PR";
       items.push({
         type: "pr",
-        id: String(pr.id || prNum || ""),
+        id: String(prNum || pr.id || ""),
         label: prNum ? `PR #${prNum}: ${prTitle}` : prTitle,
         subtitle,
         badge,

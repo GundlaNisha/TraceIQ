@@ -1,6 +1,7 @@
 import logging
 
 from sqlalchemy import or_, select
+from sqlalchemy.exc import OperationalError
 
 from app.ai.router.dispatcher import dispatch_impact_analysis
 from app.db.session import get_worker_session
@@ -144,8 +145,15 @@ async def _run_impact_analysis_async(job_id: str):
                 logger.error(
                     f"Could not update job {job_id} status to failed: {inner_exc!s}"
                 )
+            raise
 
 
-@celery_app.task
+@celery_app.task(
+    autoretry_for=(OperationalError,),
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_jitter=True,
+    max_retries=3,
+)
 def run_impact_analysis(job_id: str) -> None:
     run_async(_run_impact_analysis_async, job_id)

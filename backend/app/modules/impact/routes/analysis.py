@@ -7,17 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.db.session import get_db
-from app.modules.audit.models.audit import AuditLog
 from app.modules.auth.models.user import User
-from app.modules.impact.models.impact import AnalysisJob, ImpactResult, JobStatus
+from app.modules.impact.models.impact import AnalysisJob, ImpactResult
 from app.modules.impact.schemas.analysis_schemas import (
     AnalysisJobResponse,
     ImpactResultResponse,
 )
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
-from app.modules.workspace.models.workspace import Workspace, WorkspaceMember, WorkspaceRole
-from app.workers.impact_analysis import run_impact_analysis
+from app.modules.workspace.models.workspace import Workspace, WorkspaceMember
+from app.modules.impact.services.analysis_service import trigger_requirement_analysis
 
 router = APIRouter(prefix="/api/v1", tags=["analysis"])
 
@@ -33,55 +32,8 @@ async def trigger_analysis(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid requirement UUID")
 
-    # Verify requirement exists
-    stmt = select(Requirement).where(Requirement.id == req_uuid)
-    result = await db.execute(stmt)
-    req = result.scalar_one_or_none()
-
-    if not req:
-        raise NotFoundError("Requirement not found")
-
-    # Check permission (own requirement OR member/admin/owner of workspace)
-    is_owner = req.user_id == current_user.id
-    if not is_owner and req.workspace_id:
-        mem_res = await db.execute(
-            select(WorkspaceMember).where(
-                WorkspaceMember.workspace_id == req.workspace_id,
-                WorkspaceMember.user_id == current_user.id,
-            )
-        )
-        member = mem_res.scalar_one_or_none()
-        if not member or member.role == WorkspaceRole.viewer:
-            raise ForbiddenError("Viewers cannot trigger impact analysis")
-    elif not is_owner:
-        raise ForbiddenError("Not authorized to analyze this requirement")
-
-    # Create AnalysisJob with status="queued"
-    job = AnalysisJob(
-        user_id=current_user.id,
-        requirement_id=req.id,
-        repository_id=req.repository_id,
-        status=JobStatus.queued,
-    )
-
-    audit = AuditLog(
-        user_id=str(current_user.id),
-        action="analysis.create",
-        resource_type="analysis_job",
-        resource_id="",
-    )
-    db.add(job)
-    db.add(audit)
-    await db.commit()
-    await db.refresh(job)
-
-    audit.resource_id = str(job.id)
-    await db.commit()
-
-    # Trigger Celery task
-    run_impact_analysis.delay(str(job.id))
-
-    return {"job_id": str(job.id)}
+    submission = await trigger_requirement_analysis(db, str(current_user.id), req_uuid)
+    return {"job_id": str(submission.job.id)}
 
 
 @router.get("/analysis/jobs/{job_id}", response_model=AnalysisJobResponse)

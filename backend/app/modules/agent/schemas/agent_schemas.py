@@ -1,6 +1,6 @@
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 
@@ -14,6 +14,14 @@ class AgentSessionCreate(BaseModel):
     repository_id: uuid.UUID | None = None
     requirement_id: uuid.UUID | None = None
     title: str = "New Agent Session"
+    execution_mode: str = "permission"
+
+    @field_validator("execution_mode")
+    @classmethod
+    def validate_execution_mode(cls, v: str) -> str:
+        if v not in {"autonomous", "permission"}:
+            raise ValueError("execution_mode must be autonomous or permission")
+        return v
 
     @field_validator("title")
     @classmethod
@@ -28,6 +36,14 @@ class AgentSessionUpdate(BaseModel):
     repository_id: uuid.UUID | None = None
     requirement_id: uuid.UUID | None = None
     current_phase: str | None = None
+    execution_mode: str | None = None
+
+    @field_validator("execution_mode")
+    @classmethod
+    def validate_execution_mode(cls, v: str | None) -> str | None:
+        if v is not None and v not in {"autonomous", "permission"}:
+            raise ValueError("execution_mode must be autonomous or permission")
+        return v
 
 
 class AgentSessionResponse(BaseModel):
@@ -39,6 +55,7 @@ class AgentSessionResponse(BaseModel):
     title: str
     status: str
     current_phase: str
+    execution_mode: str = "permission"
     context_metadata: dict[str, Any] = {}
     created_at: datetime
     updated_at: datetime
@@ -61,6 +78,7 @@ class TaggedEntity(BaseModel):
     id: str
     label: str
     name: str | None = None
+    repository_id: uuid.UUID | None = None
 
 
 class AgentMessageCreate(BaseModel):
@@ -99,7 +117,7 @@ class AgentMessageResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AgentApprovalDecision(BaseModel):
-    action: str  # approve | reject
+    action: Literal["approve", "reject"]
     user_feedback: str | None = None
     edited_payload: dict[str, Any] | None = None
 

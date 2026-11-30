@@ -25,8 +25,9 @@ export function useAgentStream({
   const [error, setError] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const startStream = useCallback(async () => {
-    if (!sessionId) return;
+  const startStream = useCallback(async (sessionIdOverride?: string) => {
+    const targetSessionId = sessionIdOverride || sessionId;
+    if (!targetSessionId) return;
 
     // Abort previous stream if active
     if (abortControllerRef.current) {
@@ -49,7 +50,7 @@ export function useAgentStream({
         headers["Authorization"] = `Bearer ${token}`;
       }
 
-      const streamUrl = `${API_BASE_URL}/api/v1/agent/sessions/${sessionId}/stream`;
+      const streamUrl = `${API_BASE_URL}/api/v1/agent/sessions/${targetSessionId}/stream`;
       let res: Response;
       try {
         res = await fetch(streamUrl, {
@@ -58,7 +59,7 @@ export function useAgentStream({
         });
       } catch (streamFetchErr: any) {
         if (streamFetchErr.name === "AbortError") throw streamFetchErr;
-        const relativeStreamUrl = `/api/v1/agent/sessions/${sessionId}/stream`;
+        const relativeStreamUrl = `/api/v1/agent/sessions/${targetSessionId}/stream`;
         try {
           res = await fetch(relativeStreamUrl, {
             headers,

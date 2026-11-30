@@ -60,7 +60,7 @@ def _repo_scope(stmt, workspace_id: str | None, user_id: str):
             return stmt.where(Repository.workspace_id == ws_uuid)
         except ValueError:
             pass
-    return stmt.where(Repository.user_id == str(user_id))
+    return stmt.where(Repository.user_id == str(user_id), Repository.workspace_id.is_(None))
 
 
 async def resolve_repository_from_text(
@@ -118,6 +118,11 @@ async def resolve_requirement_from_text(
                 stmt = stmt.where(Requirement.workspace_id == uuid.UUID(str(workspace_id)))
             except ValueError:
                 pass
+        else:
+            stmt = stmt.where(
+                Requirement.user_id == str(user_id),
+                Requirement.workspace_id.is_(None),
+            )
         row = (await db.execute(stmt.limit(1))).scalar_one_or_none()
         if row is not None:
             return {"id": str(row.id), "title": row.title, "jira_key": row.jira_issue_key}

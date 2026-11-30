@@ -32,8 +32,6 @@ from app.modules.agent.schemas.agent_schemas import (
 )
 from app.modules.agent.services.pr_fetch import (
     extract_pr_numbers,
-    fetch_pr_diff_from_github,
-    parse_repo_full_name,
 )
 from app.modules.agent.services.repo_resolve import (
     extract_fenced_diff,
@@ -49,7 +47,7 @@ from app.modules.agent.services.title_generator import generate_dynamic_chat_tit
 from app.modules.auth.models.user import User
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
-from app.modules.review.models.rev_models import PRFileDiff, PRReview
+from app.modules.review.models.rev_models import PRReview
 from app.modules.workspace.models.workspace import WorkspaceMember
 
 logger = logging.getLogger(__name__)
@@ -76,6 +74,76 @@ def _message_needs_repository(content: str) -> bool:
     return any(k in lower for k in _EXPLORE_KEYWORDS)
 
 
+async def _repository_is_visible(
+    db: AsyncSession, repository_id: uuid.UUID, session: AgentSession, user_id: str
+) -> bool:
+    repo = await db.get(Repository, repository_id)
+    if repo is None:
+        return False
+    if session.workspace_id:
+        if repo.workspace_id != session.workspace_id:
+            return False
+        membership = await db.execute(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == session.workspace_id,
+                WorkspaceMember.user_id == user_id,
+            )
+        )
+        return membership.scalar_one_or_none() is not None
+    return repo.workspace_id is None and repo.user_id == user_id
+
+
+async def _validate_context_ids(
+    db: AsyncSession,
+    user_id: str,
+    workspace_id: uuid.UUID | None,
+    repository_id: uuid.UUID | None,
+    requirement_id: uuid.UUID | None,
+) -> None:
+    if workspace_id:
+        membership = await db.execute(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.user_id == user_id,
+            )
+        )
+        if membership.scalar_one_or_none() is None:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+    if repository_id:
+        repo = await db.get(Repository, repository_id)
+        if repo is None or (
+            (workspace_id and repo.workspace_id != workspace_id)
+            or (not workspace_id and (repo.workspace_id is not None or repo.user_id != user_id))
+        ):
+            raise HTTPException(status_code=404, detail="Repository not found")
+    if requirement_id:
+        req = await db.get(Requirement, requirement_id)
+        if req is None or (
+            (workspace_id and req.workspace_id != workspace_id)
+            or (not workspace_id and (req.workspace_id is not None or req.user_id != user_id))
+        ):
+            raise HTTPException(status_code=404, detail="Requirement not found")
+
+
+async def _requirement_is_visible(
+    db: AsyncSession, requirement_id: uuid.UUID, session: AgentSession, user_id: str
+) -> bool:
+    req = await db.get(Requirement, requirement_id)
+    if req is None:
+        return False
+    if session.workspace_id:
+        if req.workspace_id != session.workspace_id:
+            return False
+        membership = await db.execute(
+            select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == session.workspace_id,
+                WorkspaceMember.user_id == user_id,
+            )
+        )
+        return membership.scalar_one_or_none() is not None
+    return req.workspace_id is None and req.user_id == user_id
+
+
 @router.post("/sessions", response_model=AgentSessionResponse, status_code=status.HTTP_201_CREATED)
 async def create_agent_session(
     payload: AgentSessionCreate,
@@ -85,12 +153,16 @@ async def create_agent_session(
     """Create a new conversational agent session bound to an active workspace or personal context."""
     target_ws = payload.workspace_id
     if target_ws is None:
-        ws_res = await db.execute(
-            select(WorkspaceMember.workspace_id)
-            .where(WorkspaceMember.user_id == current_user.id)
-            .limit(1)
-        )
-        target_ws = ws_res.scalar_one_or_none()
+        if payload.repository_id:
+            selected_repo = await db.get(Repository, payload.repository_id)
+            target_ws = selected_repo.workspace_id if selected_repo else None
+        elif payload.requirement_id:
+            selected_requirement = await db.get(Requirement, payload.requirement_id)
+            target_ws = selected_requirement.workspace_id if selected_requirement else None
+
+    await _validate_context_ids(
+        db, str(current_user.id), target_ws, payload.repository_id, payload.requirement_id
+    )
 
     session_title = (payload.title or "").strip()
     generic_placeholders = (
@@ -134,6 +206,7 @@ async def create_agent_session(
         status="active",
         current_phase="idle",
         context_metadata={},
+        execution_mode=payload.execution_mode,
     )
     db.add(session)
     await db.flush()
@@ -141,7 +214,7 @@ async def create_agent_session(
     # Pre-populate session with initial greeting and agent capabilities
     welcome_text = (
         "Hello! I am your **TraceIQ AI Code Impact & Review Assistant**.\n\n"
-        "I feature strict **Human-in-the-Loop Governance** — I will analyze requirements, suggest starting points, audit coding standards, and draft PRs, but I never modify code or proceed without your confirmation.\n\n"
+        "I can list repository pull requests, review tagged PRs, analyze requirements and code impact, and draft PR descriptions. Choose **Permission required** to approve each task before it runs, or **Autonomous** to run tasks immediately. I do not push code or publish PR comments from this chat.\n\n"
         "How can I help you today? You can select a Jira requirement from the top, or ask me something like:\n"
         "- *'Where should I start for requirement PROJ-102?'*\n"
         "- *'Audit my changes against coding standards and test coverage gaps'* \n"
@@ -191,6 +264,14 @@ async def get_agent_session_detail(
     session = result_sess.scalar_one_or_none()
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent session not found")
+
+    await _validate_context_ids(
+        db,
+        str(current_user.id),
+        session.workspace_id,
+        session.repository_id,
+        session.requirement_id,
+    )
 
     # Fetch messages
     stmt_msg = (
@@ -272,11 +353,19 @@ async def update_agent_session(
     if payload.status is not None:
         session.status = payload.status
     if payload.repository_id is not None:
+        await _validate_context_ids(
+            db, str(current_user.id), session.workspace_id, payload.repository_id, None
+        )
         session.repository_id = payload.repository_id
     if payload.requirement_id is not None:
+        await _validate_context_ids(
+            db, str(current_user.id), session.workspace_id, None, payload.requirement_id
+        )
         session.requirement_id = payload.requirement_id
     if payload.current_phase is not None:
         session.current_phase = payload.current_phase
+    if payload.execution_mode is not None:
+        session.execution_mode = payload.execution_mode
 
     session.updated_at = _utcnow_naive()
     await db.commit()
@@ -304,8 +393,29 @@ async def post_agent_message(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent session not found")
 
+    await _validate_context_ids(
+        db,
+        str(current_user.id),
+        session.workspace_id,
+        session.repository_id,
+        session.requirement_id,
+    )
+    pending_approval_id = await db.scalar(
+        select(AgentActionApproval.id)
+        .where(
+            AgentActionApproval.session_id == session.id,
+            AgentActionApproval.status == "pending",
+        )
+        .limit(1)
+    )
+    if pending_approval_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Resolve the pending agent approval before sending another task.",
+        )
+
     # Resolve tagged entities and extract inline mentions
-    raw_entities = [e.model_dump() for e in payload.tagged_entities] if payload.tagged_entities else []
+    raw_entities = [e.model_dump(mode="json") for e in payload.tagged_entities] if payload.tagged_entities else []
     inline_mentions = re.findall(r"@(?P<type>repo|req|pr):\[(?P<id>[^\]]+)\]", payload.content)
     for m_type, m_id in inline_mentions:
         if not any(e.get("id") == m_id for e in raw_entities):
@@ -314,7 +424,7 @@ async def post_agent_message(
     entity_context_parts: list[str] = []
     effective_repo_id = session.repository_id
     effective_req_id = session.requirement_id
-    pr_diff_text: str | None = None
+    pr_review_id: uuid.UUID | None = None
 
     for ent in raw_entities:
         e_type = ent.get("type", "")
@@ -336,9 +446,13 @@ async def post_agent_message(
                 )
                 r_res = await db.execute(req_query)
                 req_row = r_res.scalar_one_or_none()
-                if req_row:
+                if req_row and await _requirement_is_visible(db, req_row.id, session, str(current_user.id)):
                     effective_req_id = req_row.id
-                    if req_row.repository_id and not effective_repo_id:
+                    if (
+                        req_row.repository_id
+                        and not effective_repo_id
+                        and await _repository_is_visible(db, req_row.repository_id, session, str(current_user.id))
+                    ):
                         effective_repo_id = req_row.repository_id
                     entity_context_parts.append(
                         f"📌 [Tagged Requirement: {req_row.title}]\n"
@@ -358,7 +472,7 @@ async def post_agent_message(
                 )
                 repo_res = await db.execute(repo_query)
                 repo_row = repo_res.scalar_one_or_none()
-                if repo_row:
+                if repo_row and await _repository_is_visible(db, repo_row.id, session, str(current_user.id)):
                     effective_repo_id = repo_row.id
                     entity_context_parts.append(
                         f"📁 [Tagged Repository: {repo_row.name}]\n"
@@ -373,44 +487,43 @@ async def post_agent_message(
                     pr_uuid = None
 
                 pr_query = select(PRReview).where(
-                    PRReview.id == pr_uuid if is_valid_uuid else (PRReview.pr_number == int(e_id) if e_id.isdigit() else False)
+                    PRReview.id == pr_uuid
+                    if is_valid_uuid
+                    else (PRReview.pr_number == int(e_id) if e_id.isdigit() else False)
                 )
+                tag_repo_id = ent.get("repository_id")
+                scoped_repo_id = uuid.UUID(str(tag_repo_id)) if tag_repo_id else effective_repo_id
+                if not is_valid_uuid and scoped_repo_id:
+                    pr_query = pr_query.where(PRReview.repository_id == scoped_repo_id)
                 pr_res = await db.execute(pr_query)
                 pr_row = pr_res.scalar_one_or_none()
-                if pr_row:
+                if pr_row and await _repository_is_visible(db, pr_row.repository_id, session, str(current_user.id)):
                     effective_repo_id = pr_row.repository_id
                     if pr_row.requirement_id and not effective_req_id:
                         effective_req_id = pr_row.requirement_id
+                    pr_review_id = pr_row.id
                     entity_context_parts.append(
                         f"🔀 [Tagged Pull Request #{pr_row.pr_number}: {pr_row.pr_title}]\n"
                         f"Status: {pr_row.status} | Risk Score: {pr_row.risk_score}\n"
                         f"Summary: {pr_row.summary or 'N/A'}"
                     )
-                    # Load stored per-file patches so pre-review audits the real diff.
-                    try:
-                        diff_stmt = (
-                            select(PRFileDiff)
-                            .where(PRFileDiff.pr_review_id == pr_row.id)
-                            .order_by(PRFileDiff.file_path.asc())
-                        )
-                        diff_rows = (await db.execute(diff_stmt)).scalars().all()
-                        if diff_rows:
-                            pr_diff_text = "\n".join(
-                                f"--- a/{d.file_path}\n+++ b/{d.file_path}\n{d.patch}"
-                                for d in diff_rows
-                            )
-                            entity_context_parts.append(
-                                f"📎 [PR diff loaded: {len(diff_rows)} file(s), "
-                                f"{len(pr_diff_text)} chars — pre-review will audit it]"
-                            )
-                    except Exception as diff_err:
-                        logger.warning(f"Could not load PR diffs for review {pr_row.id}: {diff_err}")
-                        pr_diff_text = None
+                elif e_id.isdigit() and scoped_repo_id and await _repository_is_visible(
+                    db, scoped_repo_id, session, str(current_user.id)
+                ):
+                    effective_repo_id = scoped_repo_id
+                    entity_context_parts.append(f"🔀 [Tagged GitHub Pull Request #{e_id}]")
         except Exception as err:
             logger.warning(f"Error resolving tagged entity {ent}: {err}")
 
     # --- Message-level header selections (repo/requirement dropdowns) ---
     # These re-bind the session even when it was created before selecting.
+    await _validate_context_ids(
+        db,
+        str(current_user.id),
+        session.workspace_id,
+        payload.repository_id,
+        payload.requirement_id,
+    )
     if payload.repository_id and session.repository_id != payload.repository_id:
         session.repository_id = payload.repository_id
         effective_repo_id = payload.repository_id
@@ -450,6 +563,13 @@ async def post_agent_message(
         if req_match:
             effective_req_id = uuid.UUID(req_match["id"])
             session.requirement_id = effective_req_id
+            if not effective_repo_id:
+                req_row = await db.get(Requirement, effective_req_id)
+                if req_row and await _repository_is_visible(
+                    db, req_row.repository_id, session, str(current_user.id)
+                ):
+                    effective_repo_id = req_row.repository_id
+                    session.repository_id = effective_repo_id
             entity_context_parts.append(
                 f"📌 [Requirement: {req_match['title']}]\nID: {req_match['id']} | Jira Key: {req_match['jira_key']}"
             )
@@ -493,13 +613,10 @@ async def post_agent_message(
                 data={"session_id": str(session.id), "title": session.title},
             )
 
-    # Fenced pasted diffs and stored PR patches, resolved before live fetch
-    # so the network is only hit when there is nothing local to audit.
-    diff_text = extract_fenced_diff(payload.content) or pr_diff_text
+    # Resolve local diff inputs before the graph. Live GitHub access is deferred
+    # until the review node, after the permission checkpoint has been approved.
+    diff_text = extract_fenced_diff(payload.content)
 
-    # --- Live GitHub PR diff: fetched in background, never pasted by hand ---
-    # A referenced PR (tag, "PR #7", "#7", or "this PR" after an earlier one)
-    # resolves to real patches via the installed GitHub App.
     pr_numbers = extract_pr_numbers(payload.content)
     for ent in raw_entities:
         if ent.get("type") in ("pr", "pr_review"):
@@ -520,35 +637,10 @@ async def post_agent_message(
         ):
             pr_numbers = [int(_remembered)]
 
-    if pr_numbers and effective_repo_id and not diff_text:
-        try:
-            _repo_row = await db.get(Repository, effective_repo_id)
-            _full = parse_repo_full_name(
-                _repo_row.repo_url if _repo_row else None, None
-            )
-            _live = await fetch_pr_diff_from_github(_full, pr_numbers[0])
-            if _live.get("ok") and _live.get("diff_text"):
-                diff_text = _live["diff_text"]
-                entity_context_parts.append(
-                    f"🔀 [Live PR #{_live['number']}: {_live.get('title', '')} ({_live.get('state', '')})]\n"
-                    f"URL: {_live.get('html_url', '')}\n"
-                    f"Touched files ({len(_live.get('file_paths', []))}): "
-                    + ", ".join(f"`{p}`" for p in _live.get("file_paths", [])[:15])
-                    + (" (truncated)" if _live.get("truncated") else "")
-                )
-                _ctx = dict(session.context_metadata or {})
-                _ctx["last_pr_number"] = pr_numbers[0]
-                _ctx["last_pr_title"] = _live.get("title", "")
-                _ctx["last_pr_files"] = _live.get("file_paths", [])[:25]
-                session.context_metadata = _ctx
-            elif _live.get("reason") == "no_installation":
-                entity_context_parts.append(
-                    "⚠️ Could not fetch the PR live from GitHub: the TraceIQ GitHub App "
-                    "isn't installed on that repository. Install it (or paste the diff) "
-                    "and I'll audit it."
-                )
-        except Exception as _e:
-            logger.warning(f"Live PR fetch wiring failed: {_e}")
+    if pr_numbers:
+        context_metadata = dict(session.context_metadata or {})
+        context_metadata["last_pr_number"] = pr_numbers[0]
+        session.context_metadata = context_metadata
 
     # --- Needs-repository gate: never fabricate analysis without a repo ---
     if not effective_repo_id and _message_needs_repository(payload.content):
@@ -632,6 +724,7 @@ async def post_agent_message(
     graph_input = {
         "messages": langchain_messages,
         "session_id": str(session.id),
+        "user_id": str(current_user.id),
         "workspace_id": str(session.workspace_id) if session.workspace_id else "",
         "repository_id": str(session.repository_id) if session.repository_id else None,
         "requirement_id": str(session.requirement_id) if session.requirement_id else None,
@@ -648,6 +741,11 @@ async def post_agent_message(
         "tagged_entities": raw_entities,
         "entity_context": entity_context_str,
         "diff_text": diff_text,
+        "pr_numbers": pr_numbers,
+        "pr_review_id": str(pr_review_id) if pr_review_id else None,
+        "execution_mode": session.execution_mode or "permission",
+        "task_intent": None,
+        "task_summary": None,
     }
 
     # 3. Stream LangGraph execution
@@ -751,7 +849,7 @@ async def post_agent_message(
             session_id=session_uuid,
             sender="agent",
             agent_role="system",
-            content=f"An error occurred while processing your request: {e!s}",
+            content="I couldn't complete that task because an internal service failed. Please retry, or check that the repository integration and indexing are available.",
             message_type="error",
         )
         db.add(err_msg)
@@ -783,11 +881,20 @@ async def submit_agent_approval(
     stmt_app = select(AgentActionApproval).where(
         AgentActionApproval.id == approval_id,
         AgentActionApproval.session_id == session_id,
-    )
+    ).with_for_update()
     result_app = await db.execute(stmt_app)
     approval = result_app.scalar_one_or_none()
     if not approval:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approval request not found")
+
+    owner_check = await db.execute(
+        select(AgentSession.id).where(
+            AgentSession.id == session_id,
+            AgentSession.user_id == str(current_user.id),
+        )
+    )
+    if owner_check.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent session not found")
 
     if approval.status != "pending":
         raise HTTPException(
@@ -801,9 +908,15 @@ async def submit_agent_approval(
     approval.decided_by = str(current_user.id)
     approval.decided_at = _utcnow_naive()
     await db.flush()
+    # Persist the single-use decision before resuming the graph. The row lock
+    # prevents two concurrent requests from resuming the same checkpoint.
+    await db.commit()
 
     # Fetch session
-    stmt_sess = select(AgentSession).where(AgentSession.id == session_id)
+    stmt_sess = select(AgentSession).where(
+        AgentSession.id == session_id,
+        AgentSession.user_id == str(current_user.id),
+    )
     res_sess = await db.execute(stmt_sess)
     session = res_sess.scalar_one()
 
@@ -896,6 +1009,15 @@ async def submit_agent_approval(
     except Exception as e:
         logger.exception(f"Error resuming LangGraph after approval: {e}")
         await db.rollback()
+        failure = AgentMessage(
+            session_id=session.id,
+            sender="agent",
+            agent_role="system",
+            content="I couldn't resume the approved task because an internal service failed. Please send the request again.",
+            message_type="error",
+        )
+        db.add(failure)
+        await db.commit()
 
     return approval
 
@@ -903,9 +1025,19 @@ async def submit_agent_approval(
 @router.get("/sessions/{session_id}/stream")
 async def stream_agent_session_events(
     session_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Server-Sent Events (SSE) streaming endpoint for live tokens, tool traces, and HITL approvals."""
+    owned_session = await db.scalar(
+        select(AgentSession.id).where(
+            AgentSession.id == session_id,
+            AgentSession.user_id == str(current_user.id),
+        )
+    )
+    if owned_session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent session not found")
+
     async def event_generator():
         async for event in subscribe_agent_events(str(session_id)):
             event_type = event.get("type", "message")

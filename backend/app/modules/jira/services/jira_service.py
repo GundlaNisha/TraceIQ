@@ -87,7 +87,20 @@ async def get_active_jira_client(
         )
 
     if integration.auth_type == "oauth2" and integration.cloud_id:
-        access_token = await ensure_valid_oauth_token(db, integration)
+        try:
+            access_token = await ensure_valid_oauth_token(db, integration)
+        except RuntimeError as exc:
+            logger.error(
+                "Stored Jira OAuth credentials could not be decrypted for integration %s.",
+                integration.id,
+            )
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Stored Jira credentials could not be decrypted with the active "
+                    "encryption key. Please reconnect Jira."
+                ),
+            ) from exc
 
         async def _refresh_cb() -> str:
             return await ensure_valid_oauth_token(db, integration, force_refresh=True)
@@ -112,7 +125,20 @@ async def get_active_jira_client(
             logger.debug(f"Webhook keepalive check skipped: {wh_err}")
         return client, integration
 
-    raw_api_token = decrypt_secret(integration.jira_api_token)
+    try:
+        raw_api_token = decrypt_secret(integration.jira_api_token)
+    except RuntimeError as exc:
+        logger.error(
+            "Stored Jira API token could not be decrypted for integration %s.",
+            integration.id,
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Stored Jira credentials could not be decrypted with the active "
+                "encryption key. Please reconnect Jira."
+            ),
+        ) from exc
     client = JiraClient(
         domain=integration.jira_domain,
         email=integration.jira_email,

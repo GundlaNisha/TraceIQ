@@ -11,269 +11,380 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { type Repository } from "@/lib/types/api";
 import { Button } from "@/components/ui/button";
 import {
-  GitBranch,
-  Settings,
-  Trash2,
-  Sparkles,
-  MessageSquare,
+  AlertTriangle,
+  ExternalLink,
+  FolderGit2,
   RefreshCw,
+  Settings,
   Square,
+  Trash2,
   Zap,
-  Building2,
 } from "lucide-react";
 import { RepoSettingsModal } from "./RepoSettingsModal";
 import { RepoActionsPanel } from "@/features/github/components/RepoActionsPanel";
 import { useWorkspaceSummary } from "@/features/workspace/api/queries";
 
-const STATUS_BADGE: Record<string, { label: string; className: string }> = {
-  pending: { label: "Pending", className: "bg-slate-100 text-muted" },
+const STATUS_META: Record<
+  string,
+  { label: string; dot: string; text: string }
+> = {
+  pending: {
+    label: "Pending",
+    dot: "bg-slate-400",
+    text: "text-slate-600",
+  },
   syncing: {
     label: "Syncing",
-    className: "bg-blue-50 text-blue-700 border border-blue-200",
+    dot: "bg-blue-500",
+    text: "text-blue-700",
   },
   completed: {
     label: "Ready",
-    className: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+    dot: "bg-emerald-500",
+    text: "text-emerald-700",
   },
   failed: {
     label: "Failed",
-    className: "bg-rose-50 text-rose-700 border border-rose-200",
+    dot: "bg-rose-500",
+    text: "text-rose-700",
   },
 };
 
+function stripProtocol(url: string) {
+  return url.replace(/^https?:\/\//, "").replace(/\.git$/, "");
+}
+
+function automationLabel(repo: Repository) {
+  const review = repo.auto_review_prs !== false;
+  const comments = repo.auto_post_comments !== false;
+  if (review && comments) return "Automation on";
+  if (review) return "Auto-review on";
+  if (comments) return "Auto-comments on";
+  return "Manual mode";
+}
+
+function StatusText({ status }: { status: string }) {
+  const meta = STATUS_META[status] ?? STATUS_META.pending;
+
+  return (
+    <span className={`inline-flex items-center gap-1.5 font-medium ${meta.text}`}>
+      <span
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot} ${
+          status === "syncing" ? "animate-pulse" : ""
+        }`}
+      />
+      {meta.label}
+    </span>
+  );
+}
+
+interface RepoActionsProps {
+  repo: Repository;
+  isViewer: boolean;
+  canDelete: boolean;
+  isResyncPending: boolean;
+  isCancelPending: boolean;
+  onResync: (id: string) => void;
+  onCancel: (id: string) => void;
+  onSettings: (repo: Repository) => void;
+  onDelete: (id: string) => void;
+}
+
+function RepoActions({
+  repo,
+  isViewer,
+  canDelete,
+  isResyncPending,
+  isCancelPending,
+  onResync,
+  onCancel,
+  onSettings,
+  onDelete,
+}: RepoActionsProps) {
+  const isSyncing = repo.sync_status === "syncing";
+  const isFailed = repo.sync_status === "failed";
+
+  if (isViewer) {
+    return (
+      <span className="rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-muted">
+        Read-only
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+      {isSyncing ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isCancelPending}
+          className="h-9 w-full gap-1.5 border-amber-200 bg-amber-50 text-xs font-semibold text-amber-700 shadow-none hover:bg-amber-100 sm:w-auto"
+          onClick={() => onCancel(repo.id)}
+        >
+          <Square className="h-3 w-3 fill-amber-700" />
+          Stop sync
+        </Button>
+      ) : isFailed ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isResyncPending}
+          className="h-9 w-full gap-1.5 border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 shadow-none hover:bg-rose-100 sm:w-auto"
+          onClick={() => onResync(repo.id)}
+        >
+          <Zap className="h-3 w-3" />
+          Retry sync
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          disabled={isResyncPending}
+          className="h-9 w-full gap-1.5 bg-accent px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-accent/90 sm:w-auto"
+          onClick={() => onResync(repo.id)}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Sync &amp; Index
+        </Button>
+      )}
+
+      <div className="flex items-center justify-end gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 gap-1.5 border-border/70 px-3 text-xs font-medium text-slate-600 shadow-none hover:bg-slate-50 hover:text-foreground"
+          onClick={() => onSettings(repo)}
+        >
+          <Settings className="h-3.5 w-3.5" />
+          Settings
+        </Button>
+        {canDelete && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9 w-9 px-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            title={`Delete ${repo.name}`}
+            aria-label={`Delete ${repo.name}`}
+            onClick={() => onDelete(repo.id)}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RepositorySkeleton() {
+  return (
+    <div
+      className="space-y-3 rounded-2xl border border-border/50 bg-white p-5"
+      aria-label="Loading repositories"
+    >
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="flex animate-pulse items-center gap-4">
+          <div className="h-9 w-9 shrink-0 rounded-lg bg-slate-100" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="h-3 w-40 rounded bg-slate-200" />
+            <div className="h-2.5 w-64 max-w-full rounded bg-slate-100" />
+          </div>
+          <div className="h-8 w-28 rounded-lg bg-slate-100" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function RepositoryList() {
-  const { data: repos, isLoading, isError } = useRepositories();
+  const { data: repos, isLoading, isError, refetch } = useRepositories();
   const { mutate: deleteRepo } = useDeleteRepository();
-  const { mutate: resyncRepo, isPending: isResyncPending } = useResyncRepository();
-  const { mutate: cancelSync, isPending: isCancelPending } = useCancelRepositorySync();
-  const { setActiveRepositoryId, activeRepositoryId, activeWorkspaceId } = useWorkspaceStore();
+  const { mutate: resyncRepo, isPending: isResyncPending } =
+    useResyncRepository();
+  const { mutate: cancelSync, isPending: isCancelPending } =
+    useCancelRepositorySync();
+  const { activeRepositoryId, setActiveRepositoryId, activeWorkspaceId } =
+    useWorkspaceStore();
   const { data: wsSummary } = useWorkspaceSummary(activeWorkspaceId || "");
-  const isViewer = Boolean(activeWorkspaceId && wsSummary?.user_role === "viewer");
-  const canDelete = Boolean(!activeWorkspaceId || wsSummary?.user_role === "owner" || wsSummary?.user_role === "admin");
+  const isViewer = Boolean(
+    activeWorkspaceId && wsSummary?.user_role === "viewer"
+  );
+  const canDelete = Boolean(
+    !activeWorkspaceId ||
+      wsSummary?.user_role === "owner" ||
+      wsSummary?.user_role === "admin"
+  );
   const [selectedRepoForSettings, setSelectedRepoForSettings] =
     useState<Repository | null>(null);
 
-  if (isLoading)
+  if (isLoading) return <RepositorySkeleton />;
+
+  if (isError) {
     return (
-      <div className="text-sm text-gray-500 py-8 text-center">
-        Loading repositories...
+      <div className="rounded-2xl border border-border/60 bg-white px-6 py-10 text-center">
+        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+          <AlertTriangle className="h-5 w-5" />
+        </div>
+        <h3 className="mt-3 text-sm font-semibold text-foreground">
+          Couldn&apos;t load repositories
+        </h3>
+        <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted">
+          Check that the backend and database are running, then try again.
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-4 gap-1.5 text-xs"
+          onClick={() => refetch()}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Try again
+        </Button>
       </div>
     );
-  if (isError)
+  }
+
+  if (!repos?.length) {
     return (
-      <div className="text-sm text-red-500 py-8 text-center">
-        Failed to load repositories.
+      <div className="rounded-2xl border border-dashed border-border/70 bg-white/60 px-6 py-14 text-center">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent">
+          <FolderGit2 className="h-5 w-5" />
+        </div>
+        <h3 className="mt-3 font-serif text-lg font-semibold text-foreground">
+          No repositories connected
+        </h3>
+        <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-muted">
+          Add a repository to start analyzing your codebase and automating PR
+          reviews.
+        </p>
       </div>
     );
-  if (!repos?.length)
-    return (
-      <div className="text-sm text-gray-400 py-8 text-center">
-        No repositories yet. Add one to get started.
-      </div>
-    );
+  }
+
+  const selectedRepo = repos.find(
+    (repo: Repository) => repo.id === activeRepositoryId
+  );
+
+  const actionProps = {
+    isViewer,
+    canDelete: canDelete && !isViewer,
+    isResyncPending,
+    isCancelPending,
+    onResync: resyncRepo,
+    onCancel: cancelSync,
+    onSettings: setSelectedRepoForSettings,
+    onDelete: deleteRepo,
+  };
 
   return (
     <>
-      <div className="rounded-2xl border border-border/40 bg-white/80 backdrop-blur-md shadow-sm overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50/50 border-b border-border/40">
-            <tr>
-              <th className="text-left px-6 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                Name
-              </th>
-              <th className="text-left px-6 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                URL
-              </th>
-              <th className="text-left px-6 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                Status
-              </th>
-              <th className="text-left px-6 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                Automation
-              </th>
-              <th className="text-left px-6 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                Branch
-              </th>
-              <th className="px-6 py-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {repos.map((repo: Repository) => {
-              const badge = STATUS_BADGE[repo.sync_status] ?? STATUS_BADGE.pending;
-              const isActive = repo.id === activeRepositoryId;
-              const isSyncing = repo.sync_status === "syncing";
-              const isFailed = repo.sync_status === "failed";
+      <section className="overflow-hidden rounded-2xl border border-border/50 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Connected repositories
+            </h2>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Select a name to view its CI health below.
+            </p>
+          </div>
+          <span className="text-xs font-medium text-muted">
+            {repos.length} {repos.length === 1 ? "repository" : "repositories"}
+          </span>
+        </div>
 
-              return (
-                <tr
-                  key={repo.id}
-                  className={`group border-b border-border/40 last:border-0 hover:bg-slate-50/80 cursor-pointer transition-colors ${
-                    isActive ? "bg-accent/5" : ""
-                  }`}
-                  onClick={() => setActiveRepositoryId(repo.id)}
-                >
-                  <td className="px-6 py-4 font-semibold text-foreground">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {repo.github_installation_id && (
-                        <span title="GitHub App Connected">
-                          <GitBranch className="w-4 h-4 text-muted-foreground" />
-                        </span>
-                      )}
-                      <span>{repo.name}</span>
-                      {isActive && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-accent text-white uppercase tracking-wider">
-                          Active
-                        </span>
-                      )}
-                      <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                          !repo.workspace_id
-                            ? "bg-slate-100 text-slate-700 border border-slate-200"
-                            : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+        <ul className="divide-y divide-border/40">
+          {repos.map((repo: Repository) => {
+            const isActive = repo.id === activeRepositoryId;
+            const statusLabel =
+              (STATUS_META[repo.sync_status] ?? STATUS_META.pending).label;
+            const metadata = [
+              statusLabel,
+              repo.workspace_name || "Personal",
+              repo.default_branch || "main",
+              automationLabel(repo),
+            ].join(" · ");
+
+            return (
+              <li
+                key={repo.id}
+                className={`flex flex-col gap-3 border-l-2 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-6 ${
+                  isActive
+                    ? "border-l-accent bg-accent/[0.025]"
+                    : "border-l-transparent hover:bg-slate-50/70"
+                }`}
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      isActive
+                        ? "bg-accent/10 text-accent"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    <FolderGit2 className="h-4 w-4" />
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveRepositoryId(repo.id)}
+                        className={`truncate text-sm font-semibold transition-colors hover:text-accent ${
+                          isActive ? "text-accent" : "text-foreground"
                         }`}
-                        title={!repo.workspace_id ? "Personal Workspace" : `Workspace: ${repo.workspace_name}`}
+                        title={`View CI health for ${repo.name}`}
                       >
-                        <Building2 className="w-3 h-3" />
-                        {repo.workspace_name || "Personal Workspace"}
-                      </span>
+                        {repo.name}
+                      </button>
+                      {isActive && (
+                        <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-accent">
+                          Selected
+                        </span>
+                      )}
                     </div>
-                  </td>
-                  <td className="px-6 py-4 text-muted font-mono text-xs truncate max-w-xs">
-                    {repo.repo_url}
-                  </td>
-                  <td className="px-6 py-4">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${badge.className}`}
+
+                    <a
+                      href={repo.repo_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[11px] text-muted transition-colors hover:text-accent"
+                      title={repo.repo_url}
                     >
-                      {isSyncing && (
-                        <RefreshCw className="w-3 h-3 text-blue-600 animate-spin" />
-                      )}
-                      {badge.label}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {repo.auto_review_prs !== false && (
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold border border-blue-200/60"
-                          title="Automated AI PR Reviews active"
-                        >
-                          <Sparkles className="w-3 h-3 text-blue-600" /> Auto-Review
-                        </span>
-                      )}
-                      {repo.auto_post_comments !== false && (
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold border border-emerald-200/60"
-                          title="Auto-Post Comments to GitHub active"
-                        >
-                          <MessageSquare className="w-3 h-3 text-emerald-600" /> Auto-Comment
-                        </span>
-                      )}
-                      {repo.auto_review_prs === false && repo.auto_post_comments === false && (
-                        <span className="text-xs text-muted-foreground px-2 py-0.5 rounded-full bg-slate-100">Manual</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-muted font-medium">
-                    {repo.default_branch}
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {!isViewer && (
-                        <>
-                          {/* Resync / Stop / Restart Actions */}
-                          {isSyncing ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isCancelPending}
-                              className="gap-1.5 text-xs text-amber-700 bg-amber-50 hover:bg-amber-100 hover:text-amber-800 border-amber-200 font-semibold shadow-none h-8 px-2.5"
-                              title="Stop ongoing repository sync"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                cancelSync(repo.id);
-                              }}
-                            >
-                              <Square className="w-3 h-3 fill-amber-700" />
-                              Stop Sync
-                            </Button>
-                          ) : isFailed ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isResyncPending}
-                              className="gap-1.5 text-xs text-rose-700 bg-rose-50 hover:bg-rose-100 hover:text-rose-800 border-rose-200 font-semibold shadow-none h-8 px-2.5"
-                              title="Restart failed repository sync"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                resyncRepo(repo.id);
-                              }}
-                            >
-                              <Zap className="w-3 h-3" />
-                              Retry Sync
-                            </Button>
-                          ) : (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isResyncPending}
-                              className="gap-1.5 text-xs text-slate-700 hover:text-accent font-medium shadow-none h-8 px-2.5"
-                              title="Reprocess repository AST graph and vector index"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                resyncRepo(repo.id);
-                              }}
-                            >
-                              <RefreshCw className="w-3 h-3" />
-                              Sync & Index
-                            </Button>
-                          )}
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{stripProtocol(repo.repo_url)}</span>
+                    </a>
 
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-1.5 text-xs text-foreground hover:text-accent font-medium shadow-none h-8 px-2.5"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedRepoForSettings(repo);
-                            }}
-                          >
-                            <Settings className="w-3.5 h-3.5" />
-                            Settings
-                          </Button>
-                        </>
-                      )}
+                    <p
+                      className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted"
+                      title={metadata}
+                    >
+                      <StatusText status={repo.sync_status} />
+                      <span className="text-border">·</span>
+                      <span className="truncate">
+                        {repo.workspace_name || "Personal"}
+                      </span>
+                      <span className="text-border">·</span>
+                      <span className="truncate">
+                        {repo.default_branch || "main"}
+                      </span>
+                      <span className="text-border">·</span>
+                      <span className="truncate">{automationLabel(repo)}</span>
+                    </p>
+                  </div>
+                </div>
 
-                      {canDelete && !isViewer && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 text-xs h-8 px-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteRepo(repo.id);
-                          }}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
+                <RepoActions repo={repo} {...actionProps} />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
-                      {isViewer && (
-                        <span className="text-xs text-muted font-medium px-2 py-1 bg-slate-100 rounded-lg">
-                          Read-only
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* CI health for the selected repo — click any row to switch */}
-      {activeRepositoryId && (
-        <RepoActionsPanel repositoryId={activeRepositoryId} />
+      {selectedRepo && (
+        <RepoActionsPanel
+          repositoryId={selectedRepo.id}
+          repositoryName={selectedRepo.name}
+        />
       )}
 
       <RepoSettingsModal

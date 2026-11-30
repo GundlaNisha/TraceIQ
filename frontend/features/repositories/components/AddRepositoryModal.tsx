@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -36,7 +36,6 @@ import {
   Settings,
   Link as LinkIcon,
   Building2,
-  User,
 } from "lucide-react";
 
 const schema = z.object({
@@ -69,12 +68,6 @@ export function AddRepositoryModal() {
       : "";
   const [targetWorkspaceId, setTargetWorkspaceId] = useState<string>(validActiveWorkspaceId);
 
-  useEffect(() => {
-    if (open) {
-      setTargetWorkspaceId(validActiveWorkspaceId);
-    }
-  }, [open, validActiveWorkspaceId]);
-
   const effectiveWorkspaceId =
     targetWorkspaceId && workspaces.some((w) => w.id === targetWorkspaceId)
       ? targetWorkspaceId
@@ -98,17 +91,16 @@ export function AddRepositoryModal() {
     resolver: zodResolver(schema),
   });
 
-  const filteredRepos = useMemo(() => {
-    if (!availableData?.repositories) return [];
-    if (!searchQuery.trim()) return availableData.repositories;
-    const q = searchQuery.toLowerCase();
-    return availableData.repositories.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        r.full_name.toLowerCase().includes(q) ||
-        (r.description && r.description.toLowerCase().includes(q)),
-    );
-  }, [availableData?.repositories, searchQuery]);
+  const availableRepos = availableData?.repositories ?? [];
+  const q = searchQuery.trim().toLowerCase();
+  const filteredRepos = q
+    ? availableRepos.filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          r.full_name.toLowerCase().includes(q) ||
+          (r.description && r.description.toLowerCase().includes(q)),
+      )
+    : availableRepos;
 
   async function handleImportRepo(repo: AvailableGithubRepo) {
     setErrorMessage(null);
@@ -169,8 +161,14 @@ export function AddRepositoryModal() {
       : connectUrl);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent text-white px-3.5 py-2 text-xs font-semibold hover:bg-accent/90 transition-colors shadow-sm">
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        setTargetWorkspaceId(validActiveWorkspaceId);
+      }}
+    >
+      <DialogTrigger className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent/90 sm:w-auto">
         <Plus className="w-4 h-4" />
         Add Repository
       </DialogTrigger>
@@ -225,7 +223,7 @@ export function AddRepositoryModal() {
                 className="text-xs bg-white border border-border/70 rounded-lg px-2 py-1 font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-accent"
               >
                 <option value="">Personal Workspace</option>
-                {workspaces.map((ws: any) => (
+                {workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
                     {ws.name} ({ws.user_role ? ws.user_role.toUpperCase() : "Member"})
                   </option>
@@ -308,10 +306,10 @@ export function AddRepositoryModal() {
                     <span className="text-base leading-none shrink-0 mt-0.5">💡</span>
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-indigo-900 leading-snug">
-                        Can't find a repository or tired of 2FA prompts?
+                        Can&apos;t find a repository or tired of 2FA prompts?
                       </p>
                       <p className="text-indigo-800/90 mt-0.5 leading-relaxed">
-                        Switch your GitHub App to <span className="font-semibold">"All repositories"</span> on GitHub to grant instant access to all current and future repos without 2FA repetition.
+                        Switch your GitHub App to <span className="font-semibold">&quot;All repositories&quot;</span> on GitHub to grant instant access to all current and future repos without 2FA repetition.
                       </p>
                     </div>
                   </div>

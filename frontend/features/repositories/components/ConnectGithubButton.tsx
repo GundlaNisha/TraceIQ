@@ -1,16 +1,14 @@
 "use client";
 
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useUser } from "@clerk/nextjs";
-import { GitBranch, CheckCircle2, Unlink, Settings, ExternalLink } from "lucide-react";
+import { GitBranch, Unlink, ExternalLink } from "lucide-react";
 import { useGithubStatus, useDisconnectGithub } from "../api/queries";
 
 export function ConnectGithubButton() {
   const { user } = useUser();
   const { data } = useGithubStatus();
   const { mutate: disconnect, isPending } = useDisconnectGithub();
-  const [isHovered, setIsHovered] = useState(false);
 
   if (!user) return null;
 
@@ -24,35 +22,27 @@ export function ConnectGithubButton() {
 
   if (data?.connected) {
     return (
-      <div className="flex items-center gap-2">
-        {/* Manage GitHub Access / Switch to All Repositories Link */}
+      <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
         <a
           href={settingsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition-colors shadow-sm"
-          title="Switch to 'All Repositories' or grant access to more repos on GitHub"
+          className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+          title="Manage GitHub app permissions"
         >
-          <Settings className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Manage GitHub Access</span>
-          <ExternalLink className="w-3 h-3 opacity-60" />
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          GitHub connected
+          <ExternalLink className="h-3 w-3 opacity-60" />
         </a>
-
-        {/* Connected Badge & Disconnect */}
         <Button
           variant="outline"
-          className={`gap-1.5 font-semibold text-xs h-8 px-3 rounded-xl shadow-sm transition-colors ${
-            isHovered
-              ? "border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700"
-              : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
-          }`}
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
+          className="h-9 w-full gap-1.5 border-border/70 px-3 text-xs font-medium text-muted shadow-none hover:bg-rose-50 hover:text-rose-600 sm:w-auto"
           onClick={() => disconnect()}
           disabled={isPending}
+          title="Disconnect GitHub"
         >
-          {isHovered ? <Unlink className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-          {isHovered ? (isPending ? "Disconnecting..." : "Disconnect") : "GitHub Connected"}
+          <Unlink className="h-3.5 w-3.5" />
+          {isPending ? "Disconnecting…" : "Disconnect"}
         </Button>
       </div>
     );
@@ -61,10 +51,10 @@ export function ConnectGithubButton() {
   return (
     <Button
       variant="outline"
-      className="gap-2 border-border/60 shadow-sm font-semibold text-xs h-8 px-3.5 rounded-xl hover:bg-slate-50 transition-colors"
+      className="h-9 w-full gap-2 rounded-xl border-border/70 px-3.5 text-xs font-semibold text-foreground shadow-none hover:bg-slate-50 sm:w-auto"
       onClick={() => (window.location.href = installUrl)}
     >
-      <GitBranch className="w-4 h-4 text-accent" />
+      <GitBranch className="h-4 w-4 text-accent" />
       Connect GitHub
     </Button>
   );

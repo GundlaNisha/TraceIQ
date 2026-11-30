@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { GlobalSearchBar } from "@/features/search/components/GlobalSearchBar";
 import { useEnsureBackendUser } from "@/features/auth/api/queries";
-import { UserButton, useUser } from "@clerk/nextjs";
+import { UserButton, useAuth, useUser } from "@clerk/nextjs";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { WorkspaceSwitcher } from "@/features/workspace/components/WorkspaceSwitcher";
 import { NotificationsMenu } from "@/features/notifications/components/NotificationsMenu";
@@ -27,6 +27,8 @@ import {
   UserCog,
   PanelLeftClose,
   PanelLeftOpen,
+  Menu,
+  X,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -46,11 +48,37 @@ export default function ProtectedLayoutClient({
 }: {
   children: React.ReactNode;
 }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isLoaded && !isSignedIn) {
+      router.replace("/sign-in");
+    }
+  }, [isLoaded, isSignedIn, router]);
+
+  if (!isLoaded || !isSignedIn) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return <ProtectedLayoutContent>{children}</ProtectedLayoutContent>;
+}
+
+function ProtectedLayoutContent({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const { user } = useUser();
   const syncOwnerUser = useWorkspaceStore((s) => s.syncOwnerUser);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
   useEffect(() => {
     if (user?.id) {
@@ -81,6 +109,7 @@ export default function ProtectedLayoutClient({
 
   const displayName = user?.username || backendUser?.name || user?.firstName || "User";
   const displayEmail = user?.emailAddresses[0]?.emailAddress || backendUser?.email || "";
+  const pageLabel = NAV_ITEMS.find((item) => pathname.startsWith(item.href))?.label || "Dashboard";
 
   const isJoinFlow = pathname?.startsWith("/join");
 
@@ -132,7 +161,7 @@ export default function ProtectedLayoutClient({
       <aside
         className={`${
           isSidebarCollapsed ? "w-[4.5rem] px-2.5" : "w-64 px-4"
-        } bg-slate-50/60 backdrop-blur-md border-r border-border/50 flex flex-col py-6 gap-2 shrink-0 h-full overflow-y-auto z-30 select-none justify-between transition-all duration-300 ease-in-out`}
+        } hidden bg-slate-50/60 backdrop-blur-md border-r border-border/50 flex-col py-6 gap-2 shrink-0 h-full overflow-y-auto z-30 select-none justify-between transition-all duration-300 ease-in-out xl:flex`}
       >
         <div className="flex flex-col">
           {/* Brand Logo Header & Collapse Toggle */}
@@ -272,22 +301,151 @@ export default function ProtectedLayoutClient({
         </div>
       </aside>
 
+      {/* Mobile navigation drawer */}
+      {isMobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 xl:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            className="absolute inset-0 h-full w-full bg-slate-900/35 backdrop-blur-[2px]"
+            onClick={() => setIsMobileNavOpen(false)}
+          />
+          <aside className="relative flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-border/50 bg-slate-50 px-4 py-5 shadow-2xl">
+            <div className="mb-6 flex items-center justify-between px-2">
+              <Link
+                href="/dashboard"
+                onClick={() => setIsMobileNavOpen(false)}
+                className="flex items-center gap-2.5 transition-opacity hover:opacity-90"
+                title="TraceIQ - Code Intelligence"
+              >
+                <Image
+                  src="/logo.png"
+                  alt="TraceIQ"
+                  width={30}
+                  height={30}
+                  className="h-8 w-8 object-contain drop-shadow-xs"
+                />
+                <div>
+                  <div className="text-lg font-bold font-serif leading-none tracking-tight text-foreground">
+                    TraceIQ
+                  </div>
+                  <div className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Code Intelligence
+                  </div>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsMobileNavOpen(false)}
+                className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground"
+                aria-label="Close navigation menu"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <nav className="flex flex-col gap-1">
+              {NAV_ITEMS.map((item) => {
+                const isActive = pathname.startsWith(item.href);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setIsMobileNavOpen(false)}
+                    className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all ${
+                      isActive
+                        ? "border border-border/60 bg-white text-accent shadow-sm"
+                        : "border border-transparent text-muted hover:bg-black/[0.03] hover:text-foreground"
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        isActive ? "text-accent" : "text-muted-foreground"
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="mt-auto border-t border-border/50 pt-4">
+              <div className="mb-3 px-1">
+                <WorkspaceSwitcher />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileNavOpen(false);
+                  setEditProfileOpen(true);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl border border-border/50 bg-white/70 p-2.5 text-left shadow-xs transition-colors hover:border-accent/40"
+              >
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-xs font-bold text-accent">
+                  {displayName.charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-semibold text-foreground">
+                    {displayName}
+                  </div>
+                  <div className="truncate text-[10px] text-muted-foreground">
+                    {displayEmail}
+                  </div>
+                </div>
+                <UserCog className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </button>
+              <div className="mt-3 flex items-center justify-center gap-2 text-[10px] text-muted-foreground">
+                <Link href="/contact" className="transition-colors hover:text-foreground">
+                  Support
+                </Link>
+                <span>·</span>
+                <Link href="/privacy" className="transition-colors hover:text-foreground">
+                  Privacy
+                </Link>
+                <span>·</span>
+                <Link href="/terms" className="transition-colors hover:text-foreground">
+                  Terms
+                </Link>
+                <span>·</span>
+                <Link href="/docs" className="transition-colors hover:text-foreground">
+                  Docs
+                </Link>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Modern Top Header */}
         <header className="bg-white/80 backdrop-blur-xl border-b border-border/50 shrink-0 z-20 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
-          <div className="w-full max-w-[1400px] mx-auto px-6 md:px-10 py-2.5 flex items-center justify-between gap-4">
-            {/* Left: Breadcrumb & Page Name */}
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs font-medium text-muted-foreground hidden lg:inline">Workspace</span>
-              <span className="text-xs text-muted-foreground/50 hidden lg:inline">/</span>
-              <span className="text-xs font-bold text-foreground">
-                {NAV_ITEMS.find((item) => pathname.startsWith(item.href))?.label || "Dashboard"}
+          <div className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 md:px-10 py-2.5 flex items-center justify-between gap-3 sm:gap-4">
+            {/* Left: Menu, Breadcrumb & Page Name */}
+            <div className="flex min-w-0 items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsMobileNavOpen(true)}
+                className="-ml-2 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground xl:hidden"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <span className="text-xs font-medium text-muted-foreground hidden xl:inline">Workspace</span>
+              <span className="text-xs text-muted-foreground/50 hidden xl:inline">/</span>
+              <span className="max-w-[150px] truncate text-xs font-bold text-foreground sm:max-w-none">
+                {pageLabel}
               </span>
             </div>
 
             {/* Center: Global Search & Workspace Switcher */}
-            <div className="flex-1 flex items-center gap-2 max-w-2xl mx-2">
+            <div className="hidden flex-1 items-center gap-2 max-w-2xl mx-2 lg:flex">
               <div className="flex-1">
                 <GlobalSearchBar />
               </div>
@@ -295,23 +453,25 @@ export default function ProtectedLayoutClient({
             </div>
 
             {/* Right-Hand Profile & System Status */}
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               {/* Notifications Menu */}
               <NotificationsMenu />
 
               {/* Sync Status Badge */}
-              <BackendSyncPill
-                loading={backendUserLoading}
-                error={backendUserError}
-                userId={backendUser?.id}
-              />
+              <div className="hidden 2xl:block">
+                <BackendSyncPill
+                  loading={backendUserLoading}
+                  error={backendUserError}
+                  userId={backendUser?.id}
+                />
+              </div>
 
               {/* User Email & Clerk Avatar */}
-              <div className="flex items-center gap-2.5 pl-3 border-l border-border/60">
+              <div className="flex items-center gap-2.5 pl-2 sm:pl-3 border-l border-border/60">
                 <button
                   type="button"
                   onClick={() => setEditProfileOpen(true)}
-                  className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-slate-100/80 px-2 py-1 rounded-lg transition-colors max-w-[180px] truncate"
+                  className="hidden 2xl:inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-slate-100/80 px-2 py-1 rounded-lg transition-colors max-w-[180px] truncate"
                   title="Click to edit username & profile"
                 >
                   <span className="font-semibold text-foreground truncate">{displayName}</span>
@@ -344,7 +504,7 @@ export default function ProtectedLayoutClient({
           </main>
         ) : (
           <main className="flex-1 overflow-y-auto min-h-0">
-            <div className="w-full max-w-[1400px] mx-auto px-6 md:px-10 py-8 md:py-10">
+            <div className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8 md:py-10">
               {children}
             </div>
           </main>

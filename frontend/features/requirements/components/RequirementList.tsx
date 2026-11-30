@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useRequirements, useRequirementVersions } from "../api/queries";
 import { useTriggerAnalysis } from "@/features/analysis/api/queries";
@@ -18,25 +18,22 @@ import {
 } from "@/components/ui/dialog";
 import { useDeleteRequirement } from "../api/queries";
 import {
-  Trash2,
-  Edit2,
-  Building2,
-  FolderGit2,
-  RefreshCw,
-  ExternalLink,
-  Zap,
-  Loader2,
-  GitBranch,
-  MessageSquare,
-  Play,
-  X,
-  Eye,
-  Search,
-  Copy,
+  ArrowLeft,
   Check,
+  Copy,
+  Edit2,
+  ExternalLink,
   FileText,
+  GitBranch,
   History,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
+  Search,
   Sparkles,
+  Trash2,
+  X,
+  Zap,
 } from "lucide-react";
 import { formatTimeAgo, formatDateTime } from "@/lib/utils";
 
@@ -47,19 +44,134 @@ interface Props {
   onOpenJiraImport?: () => void;
 }
 
-function getStatusBadgeStyle(status?: string | null): string {
-  if (!status) return "bg-slate-100 text-slate-700 border-slate-200";
-  const s = status.toLowerCase();
-  if (s.includes("done") || s.includes("closed") || s.includes("resolved")) {
-    return "bg-emerald-50 text-emerald-700 border-emerald-200";
+function statusStyle(status?: string | null) {
+  const value = (status || "").toLowerCase();
+  if (
+    value.includes("done") ||
+    value.includes("closed") ||
+    value.includes("resolved")
+  ) {
+    return { dot: "bg-emerald-500", text: "text-emerald-700" };
   }
-  if (s.includes("progress") || s.includes("review") || s.includes("testing")) {
-    return "bg-blue-50 text-blue-700 border-blue-200";
+  if (
+    value.includes("progress") ||
+    value.includes("review") ||
+    value.includes("testing")
+  ) {
+    return { dot: "bg-blue-500", text: "text-blue-700" };
   }
-  return "bg-slate-100 text-slate-700 border-slate-200";
+  return { dot: "bg-slate-400", text: "text-slate-600" };
 }
 
-export function RequirementList({ repoId, isViewer = false, isJiraConfigured = false, onOpenJiraImport }: Props) {
+function StatusText({ status }: { status?: string | null }) {
+  if (!status) return null;
+  const style = statusStyle(status);
+
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${style.text}`}>
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
+      {status}
+    </span>
+  );
+}
+
+function RequirementMeta({ req }: { req: Requirement }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+      {req.jira_issue_key && (
+        <a
+          href={
+            req.jira_issue_url ||
+            `https://atlassian.net/browse/${req.jira_issue_key}`
+          }
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 font-mono font-semibold text-foreground underline decoration-border underline-offset-2 transition-colors hover:text-accent"
+          title="Open issue in Jira"
+        >
+          {req.jira_issue_key}
+          <ExternalLink className="h-2.5 w-2.5 opacity-60" />
+        </a>
+      )}
+      <StatusText status={req.jira_status} />
+      <span className="truncate">{req.workspace_name || "Personal"}</span>
+      {req.repository_name && (
+        <span className="max-w-[220px] truncate font-mono">
+          {req.repository_name}
+        </span>
+      )}
+      <span className="font-mono">v{req.version_number}</span>
+      <span title={req.updated_at ? formatDateTime(req.updated_at) : undefined}>
+        Updated {req.updated_at ? formatTimeAgo(req.updated_at) : "never"}
+      </span>
+    </div>
+  );
+}
+
+interface JiraActionsProps {
+  req: Requirement;
+  syncingId: string | null;
+  onSync: (req: Requirement) => void;
+  onTransition: (req: Requirement) => void;
+  onComment: (req: Requirement) => void;
+}
+
+function JiraActions({
+  req,
+  syncingId,
+  onSync,
+  onTransition,
+  onComment,
+}: JiraActionsProps) {
+  if (!req.jira_issue_key) return null;
+
+  const iconClass =
+    "flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-accent disabled:opacity-50";
+
+  return (
+    <div className="flex items-center gap-0.5">
+      <button
+        type="button"
+        onClick={() => onSync(req)}
+        disabled={syncingId === req.id}
+        className={iconClass}
+        title="Sync latest changes from Jira"
+        aria-label={`Sync ${req.jira_issue_key} from Jira`}
+      >
+        <RefreshCw
+          className={`h-3.5 w-3.5 ${
+            syncingId === req.id ? "animate-spin text-accent" : ""
+          }`}
+        />
+      </button>
+      <button
+        type="button"
+        onClick={() => onTransition(req)}
+        className={iconClass}
+        title="Transition Jira workflow status"
+        aria-label="Transition Jira workflow status"
+      >
+        <GitBranch className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onComment(req)}
+        className={iconClass}
+        title="Post analysis comment to Jira"
+        aria-label="Post analysis comment to Jira"
+      >
+        <MessageSquare className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+export function RequirementList({
+  repoId,
+  isViewer = false,
+  isJiraConfigured = false,
+  onOpenJiraImport,
+}: Props) {
   const { data: requirements, isLoading } = useRequirements(repoId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -70,22 +182,27 @@ export function RequirementList({ repoId, isViewer = false, isJiraConfigured = f
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
 
-  // Modals state
-  const [transitionModalReq, setTransitionModalReq] = useState<Requirement | null>(null);
-  const [commentModalReq, setCommentModalReq] = useState<Requirement | null>(null);
+  const [transitionModalReq, setTransitionModalReq] =
+    useState<Requirement | null>(null);
+  const [commentModalReq, setCommentModalReq] = useState<Requirement | null>(
+    null
+  );
+  const workAreaRef = useRef<HTMLDivElement | null>(null);
 
-  const { data: versions, isLoading: isLoadingVersions } = useRequirementVersions(selectedId);
-  const { mutate: triggerAnalysis, isPending: isAnalyzing } = useTriggerAnalysis();
-  const { mutate: deleteRequirement, isPending: isDeleting } = useDeleteRequirement();
+  const { data: versions, isLoading: isLoadingVersions } =
+    useRequirementVersions(selectedId);
+  const { mutate: triggerAnalysis, isPending: isAnalyzing } =
+    useTriggerAnalysis();
+  const { mutate: deleteRequirement, isPending: isDeleting } =
+    useDeleteRequirement();
   const { mutateAsync: syncJira } = useSyncJiraRequirement();
   const router = useRouter();
 
-  // Find currently selected requirement
-  const selectedReq = useMemo(() => {
-    return requirements?.find((r) => r.id === selectedId) ?? null;
-  }, [requirements, selectedId]);
+  const selectedReq = useMemo(
+    () => requirements?.find((r) => r.id === selectedId) ?? null,
+    [requirements, selectedId]
+  );
 
-  // Filtered requirements list
   const filteredRequirements = useMemo(() => {
     if (!requirements) return [];
     if (!searchQuery.trim()) return requirements;
@@ -98,21 +215,39 @@ export function RequirementList({ repoId, isViewer = false, isJiraConfigured = f
     );
   }, [requirements, searchQuery]);
 
-  const handleSyncJira = async (e: React.MouseEvent, reqId: string) => {
-    e.stopPropagation();
+  useEffect(() => {
+    if (
+      selectedId &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 767px)").matches
+    ) {
+      workAreaRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+  }, [selectedId]);
+
+  const handleSyncJira = async (reqId: string) => {
     setSyncingId(reqId);
     try {
       await syncJira({ requirement_id: reqId });
-    } catch (err: any) {
+    } catch (err) {
       console.error("Failed to sync Jira requirement", err);
     } finally {
       setSyncingId(null);
     }
   };
 
-  const handleDeleteClick = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    setDeleteConfirmId(id);
+  const handleAnalyze = (req: Requirement) => {
+    triggerAnalysis(req.id, {
+      onSuccess: (data) => {
+        router.push(`/analysis/${data.job_id}`);
+      },
+      onError: (error) => {
+        console.error("Failed to trigger analysis", error);
+      },
+    });
   };
 
   const handleCopySpec = (text: string) => {
@@ -123,35 +258,36 @@ export function RequirementList({ repoId, isViewer = false, isJiraConfigured = f
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 text-muted gap-3">
-        <Loader2 className="w-6 h-6 animate-spin text-accent" />
-        <p className="text-sm">Loading engineering requirements...</p>
+      <div className="rounded-2xl border border-border/50 bg-white px-6 py-14 text-center text-xs text-muted">
+        <Loader2 className="mx-auto h-5 w-5 animate-spin text-accent" />
+        <p className="mt-3">Loading requirements…</p>
       </div>
     );
   }
 
   if (!requirements?.length) {
     return (
-      <div className="rounded-2xl border border-dashed border-border/70 p-12 text-center bg-white/50 backdrop-blur-sm space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-accent/10 text-accent flex items-center justify-center mx-auto">
-          <FileText className="w-6 h-6" />
-        </div>
-        <h3 className="font-semibold font-serif text-lg text-foreground">No requirements found</h3>
-        <p className="text-sm text-muted max-w-md mx-auto">
-          Create a new requirement manually or import issues directly from your connected Jira workspace to begin autonomous code impact analysis.
+      <div className="rounded-2xl border border-dashed border-border/70 bg-white/60 px-6 py-14 text-center">
+        <FileText className="mx-auto h-6 w-6 text-muted/50" />
+        <h3 className="mt-3 font-serif text-lg font-semibold text-foreground">
+          No requirements found
+        </h3>
+        <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-muted">
+          Create a requirement manually or import issues from your connected
+          Jira workspace to begin impact analysis.
         </p>
         {!isViewer && onOpenJiraImport && (
-          <div className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onOpenJiraImport}
-              className="inline-flex items-center gap-1.5 rounded-xl border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 text-xs font-semibold"
-            >
-              <Zap className="w-3.5 h-3.5 text-blue-600" />
-              {isJiraConfigured ? "Auto-Fetch Requirements from Jira" : "Connect Jira & Fetch Requirements"}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onOpenJiraImport}
+            className="mt-4 h-9 gap-1.5 border-border/70 text-xs font-semibold shadow-none"
+          >
+            <Zap className="h-3.5 w-3.5 text-blue-600" />
+            {isJiraConfigured
+              ? "Fetch requirements from Jira"
+              : "Connect Jira & fetch requirements"}
+          </Button>
         )}
       </div>
     );
@@ -159,511 +295,381 @@ export function RequirementList({ repoId, isViewer = false, isJiraConfigured = f
 
   return (
     <div className="space-y-4">
-      {/* Search & Filter Bar */}
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by title, Jira ticket (e.g. SAM1-4), or repository..."
-            className="w-full pl-9.5 pr-8 py-2 text-xs rounded-xl border border-border/60 bg-white/90 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent shadow-2xs transition-all"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+      <div
+        ref={workAreaRef}
+        className="overflow-hidden rounded-2xl border border-border/50 bg-white shadow-sm md:grid md:h-[calc(100dvh-17rem)] md:min-h-[540px] md:grid-cols-[320px_minmax(0,1fr)] lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)] 2xl:grid-cols-[440px_minmax(0,1fr)]"
+      >
+        {/* Requirement list */}
+        <aside
+          className={`min-h-0 flex-col border-border/50 md:flex md:border-r ${
+            selectedReq ? "hidden md:flex" : "flex"
+          }`}
+        >
+          <div className="shrink-0 border-b border-border/50 px-4 py-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Requirements
+              </h2>
+              <span className="text-xs font-medium text-muted">
+                {requirements.length}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {searchQuery.trim()
+                ? `${filteredRequirements.length} of ${requirements.length} shown`
+                : "Select a requirement to inspect its details."}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2 text-xs text-muted font-medium">
-          <span>
-            Showing <strong>{filteredRequirements.length}</strong> of <strong>{requirements.length}</strong> requirement{requirements.length !== 1 ? "s" : ""}
-          </span>
-        </div>
-      </div>
+          <div className="shrink-0 border-b border-border/50 px-4 py-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search requirements..."
+                className="h-9 w-full rounded-lg border border-border/60 bg-white pl-9 pr-8 text-xs transition-colors placeholder:text-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted transition-colors hover:text-foreground"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
 
-      {/* Main Container: Table + Inspector Drawer */}
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* Table View */}
-        <div className="flex-1 min-w-0 w-full rounded-2xl border border-border/40 bg-white/90 backdrop-blur-md shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50/70 border-b border-border/40">
-                <tr>
-                  <th className="text-left px-5 py-3.5 font-semibold text-muted text-xs tracking-wider uppercase">
-                    Requirement
-                  </th>
-                  <th className="text-left px-4 py-3.5 font-semibold text-muted text-xs tracking-wider uppercase w-20">
-                    Version
-                  </th>
-                  <th className="text-left px-4 py-3.5 font-semibold text-muted text-xs tracking-wider uppercase w-36">
-                    Updated
-                  </th>
-                  <th className="px-5 py-3.5 text-right font-semibold text-muted text-xs tracking-wider uppercase whitespace-nowrap min-w-[260px]">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRequirements.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-6 py-8 text-center text-xs text-muted">
-                      No requirements match your search query &quot;{searchQuery}&quot;.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredRequirements.map((req: Requirement) => {
-                    const isSelected = selectedId === req.id;
-                    const statusColor = getStatusBadgeStyle(req.jira_status);
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {filteredRequirements.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <Search className="mx-auto h-5 w-5 text-muted/50" />
+                <p className="mt-2 text-xs text-muted">
+                  No requirements match &quot;{searchQuery}&quot;.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="mt-2 text-[11px] font-semibold text-accent hover:underline"
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <ul className="divide-y divide-border/40">
+                {filteredRequirements.map((req: Requirement) => {
+                  const isSelected = selectedId === req.id;
 
-                    return (
-                      <tr
-                        key={req.id}
-                        onClick={() => setSelectedId(isSelected ? null : req.id)}
-                        className={`border-b border-border/40 last:border-0 hover:bg-slate-50/80 cursor-pointer transition-all ${
+                  return (
+                    <li key={req.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(req.id);
+                          setActiveTab("spec");
+                        }}
+                        aria-current={isSelected ? "true" : undefined}
+                        className={`flex w-full flex-col border-l-2 px-4 py-3 text-left transition-colors ${
                           isSelected
-                            ? "bg-blue-50/40 border-l-4 border-l-blue-600 shadow-2xs"
-                            : "border-l-4 border-l-transparent"
+                            ? "border-l-accent bg-accent/[0.035]"
+                            : "border-l-transparent hover:bg-slate-50"
                         }`}
                       >
-                        {/* Requirement Title & Badges */}
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-foreground text-sm leading-snug">
-                              {req.title}
+                        <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
+                          {req.title}
+                        </span>
+                        <span className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-muted">
+                          {req.jira_issue_key && (
+                            <span className="shrink-0 font-mono font-semibold text-foreground/80">
+                              {req.jira_issue_key}
                             </span>
-                            {isSelected && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200 uppercase tracking-wider">
-                                <Eye className="w-3 h-3" />
-                                Viewing
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2 mt-2 flex-wrap">
-                            {/* Jira Badge */}
-                            {req.jira_issue_key && (
-                              <a
-                                href={
-                                  req.jira_issue_url ||
-                                  `https://atlassian.net/browse/${req.jira_issue_key}`
-                                }
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-blue-700 bg-blue-50 hover:bg-blue-100/80 px-2.5 py-0.5 rounded-full border border-blue-200/80 transition-colors"
-                                title="Open issue in Jira"
-                              >
-                                <Zap className="w-3 h-3 text-blue-600" />
-                                <span>Jira: {req.jira_issue_key}</span>
-                                <ExternalLink className="w-2.5 h-2.5 opacity-60 ml-0.5" />
-                              </a>
-                            )}
-
-                            {/* Jira Status */}
-                            {req.jira_status && (
-                              <span
-                                className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-md border ${statusColor}`}
-                              >
-                                {req.jira_status}
-                              </span>
-                            )}
-
-                            {/* Workspace Badge */}
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                                !req.workspace_id
-                                  ? "bg-slate-100 text-slate-700 border border-slate-200"
-                                  : "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                              }`}
-                            >
-                              <Building2 className="w-3 h-3" />
-                              {req.workspace_name || "Personal Workspace"}
-                            </span>
-
-                            {/* Repository Badge */}
-                            {req.repository_name && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                                <FolderGit2 className="w-3 h-3 text-slate-400" />
-                                {req.repository_name}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Version */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          <span className="px-2 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-mono font-semibold border border-slate-200/60">
+                          )}
+                          <StatusText status={req.jira_status} />
+                          <span className="truncate">
+                            {req.repository_name || "Personal"}
+                          </span>
+                          <span className="ml-auto shrink-0 font-mono">
                             v{req.version_number}
                           </span>
-                        </td>
-
-                        {/* Updated */}
-                        <td
-                          className="px-4 py-4 text-muted text-xs font-medium whitespace-nowrap"
-                          title={formatDateTime(req.updated_at)}
-                        >
-                          {req.updated_at ? formatTimeAgo(req.updated_at) : "Never"}
-                        </td>
-
-                        {/* Actions (Always visible) */}
-                        <td className="px-5 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                            {!isViewer ? (
-                              <>
-                                {/* Primary CTA: Analyze */}
-                                <Button
-                                  size="sm"
-                                  variant="default"
-                                  disabled={isAnalyzing}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    triggerAnalysis(req.id, {
-                                      onSuccess: (data) => {
-                                        router.push(`/analysis/${data.job_id}`);
-                                      },
-                                      onError: (error) => {
-                                        console.error("Failed to trigger analysis", error);
-                                      },
-                                    });
-                                  }}
-                                  className="h-8 px-2.5 text-xs font-semibold gap-1.5 bg-accent hover:bg-accent/90 text-white rounded-lg shadow-2xs transition-all"
-                                  title="Run graph-augmented impact blast radius analysis"
-                                >
-                                  {isAnalyzing ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Play className="w-3 h-3 fill-white" />
-                                  )}
-                                  <span>Analyze</span>
-                                </Button>
-
-                                {/* Jira Actions Group (if Jira-linked) */}
-                                {req.jira_issue_key && (
-                                  <div
-                                    className="flex items-center gap-0.5 bg-slate-100/90 p-1 rounded-lg border border-slate-200/70"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <button
-                                      onClick={(e) => handleSyncJira(e, req.id)}
-                                      disabled={syncingId === req.id}
-                                      className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-white rounded-md transition-all disabled:opacity-50"
-                                      title="Sync latest changes from Jira"
-                                    >
-                                      <RefreshCw
-                                        className={`w-3.5 h-3.5 ${
-                                          syncingId === req.id ? "animate-spin text-blue-600" : ""
-                                        }`}
-                                      />
-                                    </button>
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setTransitionModalReq(req);
-                                      }}
-                                      className="p-1.5 text-slate-600 hover:text-violet-600 hover:bg-white rounded-md transition-all"
-                                      title="Transition Jira workflow status"
-                                    >
-                                      <GitBranch className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setCommentModalReq(req);
-                                      }}
-                                      className="p-1.5 text-slate-600 hover:text-emerald-600 hover:bg-white rounded-md transition-all"
-                                      title="Post analysis comment to Jira"
-                                    >
-                                      <MessageSquare className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                )}
-
-                                {/* Management Actions: Edit & Delete */}
-                                <div
-                                  className="flex items-center gap-0.5"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setEditingReq(req);
-                                    }}
-                                    className="p-1.5 text-slate-500 hover:text-accent hover:bg-accent/10 rounded-lg transition-colors"
-                                    title="Edit Requirement"
-                                  >
-                                    <Edit2 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    onClick={(e) => handleDeleteClick(e, req.id)}
-                                    disabled={isDeleting}
-                                    className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
-                                    title="Delete Requirement"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </>
-                            ) : (
-                              <span className="text-xs text-muted font-medium px-2 py-1 bg-slate-100 rounded-lg">
-                                Read-only
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Requirement Inspector Drawer (Right Side) */}
-        {selectedReq && (
-          <div className="w-full lg:w-[420px] shrink-0 rounded-2xl border border-border/50 bg-white/95 backdrop-blur-md shadow-sm flex flex-col self-start overflow-hidden transition-all">
-            {/* Drawer Header */}
-            <div className="p-4 border-b border-border/40 bg-slate-50/60 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 border border-blue-100">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-sm text-foreground">Requirement Inspector</h3>
-                  <p className="text-[11px] text-muted truncate max-w-[260px]">
-                    {selectedReq.title}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedId(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-                title="Close inspector"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Navigation Tabs */}
-            <div className="flex border-b border-border/40 bg-slate-50/30 px-4 pt-2 gap-4">
-              <button
-                onClick={() => setActiveTab("spec")}
-                className={`pb-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors ${
-                  activeTab === "spec"
-                    ? "border-accent text-accent"
-                    : "border-transparent text-muted hover:text-foreground"
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                Specification
-              </button>
-              <button
-                onClick={() => setActiveTab("history")}
-                className={`pb-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors ${
-                  activeTab === "history"
-                    ? "border-accent text-accent"
-                    : "border-transparent text-muted hover:text-foreground"
-                }`}
-              >
-                <History className="w-3.5 h-3.5" />
-                Version History
-                {versions && (
-                  <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded-full">
-                    {versions.length}
-                  </span>
-                )}
-              </button>
-            </div>
-
-            {/* Tab 1: Active Specification */}
-            {activeTab === "spec" && (
-              <div className="p-4 space-y-4 max-h-[620px] overflow-y-auto">
-                {/* Metadata Badges */}
-                <div className="flex items-center gap-2 flex-wrap text-xs">
-                  <span className="font-semibold text-slate-700 px-2 py-0.5 bg-slate-100 rounded-md border border-slate-200">
-                    v{selectedReq.version_number} (Active)
-                  </span>
-                  {selectedReq.jira_issue_key && (
-                    <span className="font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 font-semibold">
-                      {selectedReq.jira_issue_key}
-                    </span>
-                  )}
-                  {selectedReq.jira_status && (
-                    <span
-                      className={`font-semibold px-2 py-0.5 rounded-md border ${getStatusBadgeStyle(
-                        selectedReq.jira_status
-                      )}`}
-                    >
-                      {selectedReq.jira_status}
-                    </span>
-                  )}
-                </div>
-
-                {/* Content Box with Copy Button */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] text-muted">
-                    <span className="font-medium uppercase tracking-wider">Document Text</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopySpec(selectedReq.text)}
-                      className="flex items-center gap-1 hover:text-foreground transition-colors font-sans"
-                    >
-                      {copiedSpec ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-600" />
-                          <span className="text-emerald-600 font-semibold">Copied!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy Markdown</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <div className="text-xs text-foreground/90 leading-relaxed bg-slate-50/90 p-3.5 rounded-xl border border-border/50 font-mono whitespace-pre-wrap max-h-[340px] overflow-y-auto shadow-2xs">
-                    {selectedReq.text || "No specification content."}
-                  </div>
-                </div>
-
-                {/* Quick Drawer Actions */}
-                {!isViewer && (
-                  <div className="pt-2 border-t border-border/40 flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        triggerAnalysis(selectedReq.id, {
-                          onSuccess: (data) => {
-                            router.push(`/analysis/${data.job_id}`);
-                          },
-                        });
-                      }}
-                      className="flex-1 text-xs gap-1.5 bg-accent hover:bg-accent/90 text-white font-semibold"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Run Blast Radius
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setEditingReq(selectedReq)}
-                      className="text-xs gap-1.5 text-slate-700"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      Edit Spec
-                    </Button>
-                  </div>
-                )}
-              </div>
+                        </span>
+                        <span className="mt-0.5 text-[10px] text-muted">
+                          Updated{" "}
+                          {req.updated_at
+                            ? formatTimeAgo(req.updated_at)
+                            : "never"}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
+          </div>
+        </aside>
 
-            {/* Tab 2: Version History */}
-            {activeTab === "history" && (
-              <div className="p-4 max-h-[620px] overflow-y-auto space-y-4">
-                {isLoadingVersions ? (
-                  <div className="text-xs text-muted animate-pulse py-6 text-center flex items-center justify-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin text-accent" />
-                    Loading version history...
-                  </div>
-                ) : !versions?.length ? (
-                  <div className="text-xs text-muted py-6 text-center bg-slate-50 rounded-xl border border-dashed border-border/60">
-                    No previous revisions recorded.
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {versions.map((v: RequirementVersion, index: number) => {
-                      const isCurrent = v.version_number === selectedReq.version_number;
+        {/* Requirement detail */}
+        <section
+          className={`min-h-0 min-w-0 flex-1 flex-col bg-white ${
+            selectedReq ? "flex" : "hidden md:flex"
+          }`}
+        >
+          {selectedReq ? (
+            <>
+              <div className="shrink-0 border-b border-border/50 px-5 py-4">
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-foreground md:hidden"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to requirements
+                </button>
 
-                      return (
-                        <div
-                          key={v.id || v.version_number}
-                          className={`p-3 rounded-xl border transition-all ${
-                            isCurrent
-                              ? "bg-blue-50/40 border-blue-200/80 shadow-2xs"
-                              : "bg-slate-50/50 border-border/40"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`text-xs font-mono font-bold px-2 py-0.5 rounded ${
-                                  isCurrent
-                                    ? "bg-blue-600 text-white"
-                                    : "bg-slate-200 text-slate-700"
-                                }`}
-                              >
-                                v{v.version_number}
-                              </span>
-                              {isCurrent && (
-                                <span className="text-[10px] font-semibold text-blue-700">
-                                  Current Active
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[10px] text-muted">
-                              {formatDateTime(v.created_at)}
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0">
+                    <h2 className="font-serif text-lg font-semibold leading-snug text-foreground">
+                      {selectedReq.title}
+                    </h2>
+                    <div className="mt-2">
+                      <RequirementMeta req={selectedReq} />
+                    </div>
+                  </div>
+
+                  {!isViewer && (
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <JiraActions
+                        req={selectedReq}
+                        syncingId={syncingId}
+                        onSync={(item) => handleSyncJira(item.id)}
+                        onTransition={setTransitionModalReq}
+                        onComment={setCommentModalReq}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setEditingReq(selectedReq)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-accent"
+                        title="Edit requirement"
+                        aria-label="Edit requirement"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmId(selectedReq.id)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                        title="Delete requirement"
+                        aria-label="Delete requirement"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 gap-6 border-b border-border/50 px-5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("spec")}
+                  className={`-mb-px flex items-center gap-1.5 border-b-2 pb-3 pt-3 text-xs font-semibold transition-colors ${
+                    activeTab === "spec"
+                      ? "border-accent text-accent"
+                      : "border-transparent text-muted hover:text-foreground"
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Specification
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("history")}
+                  className={`-mb-px flex items-center gap-1.5 border-b-2 pb-3 pt-3 text-xs font-semibold transition-colors ${
+                    activeTab === "history"
+                      ? "border-accent text-accent"
+                      : "border-transparent text-muted hover:text-foreground"
+                  }`}
+                >
+                  <History className="h-3.5 w-3.5" />
+                  Version history
+                  {versions && (
+                    <span className="font-mono text-[10px] text-muted">
+                      {versions.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+                {activeTab === "spec" ? (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        Document text
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => handleCopySpec(selectedReq.text)}
+                        className="flex items-center gap-1 text-[11px] text-muted transition-colors hover:text-foreground"
+                      >
+                        {copiedSpec ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-600" />
+                            <span className="font-semibold text-emerald-600">
+                              Copied
                             </span>
-                          </div>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Copy markdown
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="mt-2 whitespace-pre-wrap rounded-xl border border-border/50 bg-slate-50/60 p-4 font-mono text-xs leading-relaxed text-foreground/90">
+                      {selectedReq.text || "No specification content."}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {isLoadingVersions ? (
+                      <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted">
+                        <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                        Loading version history…
+                      </div>
+                    ) : !versions?.length ? (
+                      <p className="rounded-xl border border-dashed border-border/60 py-8 text-center text-xs text-muted">
+                        No previous revisions recorded.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-border/40">
+                        {versions.map((v: RequirementVersion) => {
+                          const isCurrent =
+                            v.version_number === selectedReq.version_number;
 
-                          {v.title && (
-                            <p className="text-xs font-semibold text-foreground/80 mt-1 truncate">
-                              {v.title}
-                            </p>
-                          )}
-
-                          <div className="mt-2 text-[11px] text-foreground/80 leading-relaxed bg-white p-2.5 rounded-lg border border-border/50 font-mono whitespace-pre-wrap max-h-[140px] overflow-y-auto">
-                            {v.text || "No text content recorded."}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                          return (
+                            <li
+                              key={v.id || v.version_number}
+                              className={`border-l-2 py-3 pl-3 ${
+                                isCurrent
+                                  ? "border-l-accent"
+                                  : "border-l-transparent"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <span className="font-mono font-semibold text-foreground">
+                                  v{v.version_number}
+                                </span>
+                                {isCurrent && (
+                                  <span className="font-semibold text-accent">
+                                    Current
+                                  </span>
+                                )}
+                                <span className="ml-auto text-muted">
+                                  {formatDateTime(v.created_at)}
+                                </span>
+                              </div>
+                              {v.title && (
+                                <p className="mt-1 truncate text-xs font-medium text-foreground/80">
+                                  {v.title}
+                                </p>
+                              )}
+                              <div className="mt-2 whitespace-pre-wrap rounded-lg border border-border/50 bg-slate-50/60 p-3 font-mono text-[11px] leading-relaxed text-foreground/80">
+                                {v.text || "No text content recorded."}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </>
                 )}
               </div>
-            )}
-          </div>
-        )}
+
+              {!isViewer && (
+                <div className="flex shrink-0 items-center gap-2 border-t border-border/50 px-5 py-4">
+                  <Button
+                    size="sm"
+                    onClick={() => handleAnalyze(selectedReq)}
+                    disabled={isAnalyzing}
+                    className="h-9 flex-1 gap-1.5 bg-accent text-xs font-semibold text-white hover:bg-accent/90"
+                  >
+                    {isAnalyzing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    Run blast radius
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditingReq(selectedReq)}
+                    className="h-9 gap-1.5 border-border/70 px-3 text-xs font-medium shadow-none"
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                    Edit
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center px-5 text-center">
+              <FileText className="h-7 w-7 text-muted/40" />
+              <h3 className="mt-3 text-sm font-semibold text-foreground">
+                Select a requirement
+              </h3>
+              <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted">
+                Choose a requirement from the list to inspect its specification,
+                version history, and analysis actions.
+              </p>
+            </div>
+          )}
+        </section>
       </div>
 
-      {/* Edit Dialog */}
-      <Dialog open={!!editingReq} onOpenChange={(open) => !open && setEditingReq(null)}>
-        <DialogContent className="sm:max-w-lg bg-white p-6 rounded-2xl">
+      <Dialog
+        open={!!editingReq}
+        onOpenChange={(open) => !open && setEditingReq(null)}
+      >
+        <DialogContent className="rounded-2xl bg-white p-6 sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Edit Requirement</DialogTitle>
           </DialogHeader>
           {editingReq && (
-            <RequirementForm initialData={editingReq} onSuccess={() => setEditingReq(null)} />
+            <RequirementForm
+              initialData={editingReq}
+              onSuccess={() => setEditingReq(null)}
+            />
           )}
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <Dialog
         open={!!deleteConfirmId}
         onOpenChange={(open) => !open && setDeleteConfirmId(null)}
       >
-        <DialogContent className="sm:max-w-md bg-white p-6 rounded-2xl">
+        <DialogContent className="rounded-2xl bg-white p-6 sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Confirm Deletion</DialogTitle>
           </DialogHeader>
           <div className="py-3">
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Are you sure you want to delete this requirement? This action removes all associated version history and cannot be undone.
+            <p className="text-sm leading-relaxed text-muted">
+              Are you sure you want to delete this requirement? This removes all
+              associated version history and cannot be undone.
             </p>
           </div>
-          <div className="flex justify-end gap-2.5 mt-2">
+          <div className="mt-2 flex justify-end gap-2.5">
             <Button
               variant="outline"
               size="sm"
               onClick={() => setDeleteConfirmId(null)}
               disabled={isDeleting}
-              className="text-xs"
+              className="h-9 text-xs"
             >
               Cancel
             </Button>
@@ -681,15 +687,14 @@ export function RequirementList({ repoId, isViewer = false, isJiraConfigured = f
                   });
                 }
               }}
-              className="text-xs"
+              className="h-9 text-xs"
             >
-              {isDeleting ? "Deleting..." : "Delete Requirement"}
+              {isDeleting ? "Deleting…" : "Delete requirement"}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
 
-      {/* Jira Status Transition Modal */}
       {transitionModalReq && (
         <JiraTransitionModal
           open={!!transitionModalReq}
@@ -701,7 +706,6 @@ export function RequirementList({ repoId, isViewer = false, isJiraConfigured = f
         />
       )}
 
-      {/* Jira Post Comment Modal */}
       {commentModalReq && (
         <JiraPostCommentModal
           open={!!commentModalReq}

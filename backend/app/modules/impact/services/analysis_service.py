@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.audit.models.audit import AuditLog
 from app.modules.impact.models.impact import AnalysisJob, JobStatus
 from app.modules.requirement.models.req import Requirement
+from app.modules.project.models import ProjectRequirementRepository
+from app.modules.repository.models.repo import Repository
 from app.modules.workspace.models.workspace import WorkspaceMember, WorkspaceRole
 from app.workers.impact_analysis import run_impact_analysis
 
@@ -21,7 +23,8 @@ class AnalysisSubmission:
 
 
 async def trigger_requirement_analysis(
-    db: AsyncSession, user_id: str, requirement_id: uuid.UUID
+    db: AsyncSession, user_id: str, requirement_id: uuid.UUID,
+    repository_id: uuid.UUID | None = None,
 ) -> AnalysisSubmission:
     """Authorize, enqueue, and track impact analysis for a requirement.
 
@@ -35,6 +38,29 @@ async def trigger_requirement_analysis(
     )
     if req is None:
         raise HTTPException(status_code=404, detail="Requirement not found")
+
+    target_repository_id = repository_id or req.repository_id
+    target_repo = await db.get(Repository, target_repository_id)
+    if target_repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    if target_repository_id != req.repository_id:
+        mapped = await db.scalar(select(ProjectRequirementRepository.id).where(
+            ProjectRequirementRepository.requirement_id == req.id,
+            ProjectRequirementRepository.repository_id == target_repository_id,
+        ))
+        if mapped is None:
+            raise HTTPException(status_code=422, detail="Requirement is not mapped to this repository")
+    if req.workspace_id and target_repo.workspace_id != req.workspace_id:
+        raise HTTPException(status_code=422, detail="Repository is outside the requirement workspace")
+    if target_repo.workspace_id:
+        repo_member = await db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == target_repo.workspace_id,
+            WorkspaceMember.user_id == user_id,
+        ))
+        if repo_member is None or repo_member.role == WorkspaceRole.viewer:
+            raise HTTPException(status_code=403, detail="Not authorized to analyze this repository")
+    elif target_repo.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized to analyze this repository")
 
     if req.user_id != user_id:
         if req.workspace_id is None:
@@ -52,7 +78,7 @@ async def trigger_requirement_analysis(
         select(AnalysisJob)
         .where(
             AnalysisJob.requirement_id == req.id,
-            AnalysisJob.repository_id == req.repository_id,
+            AnalysisJob.repository_id == target_repository_id,
             AnalysisJob.status.in_((JobStatus.queued, JobStatus.running)),
         )
         .order_by(AnalysisJob.created_at.desc())
@@ -64,7 +90,7 @@ async def trigger_requirement_analysis(
     job = AnalysisJob(
         user_id=user_id,
         requirement_id=req.id,
-        repository_id=req.repository_id,
+        repository_id=target_repository_id,
         status=JobStatus.queued,
     )
     db.add(job)

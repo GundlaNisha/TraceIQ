@@ -24,6 +24,9 @@ class Requirement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("workspaces.id", ondelete="SET NULL"),
         nullable=True,
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     jira_issue_key: Mapped[str | None] = mapped_column(
         String(64), nullable=True, index=True
     )

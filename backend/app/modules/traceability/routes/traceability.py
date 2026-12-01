@@ -12,6 +12,7 @@ from app.modules.auth.models.user import User
 from app.modules.impact.models.impact import AnalysisJob, ImpactResult
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
+from app.modules.project.models import ProjectRequirementRepository
 from app.modules.review.models.rev_models import PRReview, PRReviewFinding
 from app.modules.workspace.models.workspace import WorkspaceMember
 from app.modules.traceability.schemas.traceability import (
@@ -137,7 +138,12 @@ async def get_traceability_matrix(
     if target_ws:
         req_stmt = req_stmt.where(Requirement.workspace_id == target_ws)
     elif repository_uuid:
-        req_stmt = req_stmt.where(Requirement.repository_id == repository_uuid)
+        req_stmt = req_stmt.where(
+            (Requirement.repository_id == repository_uuid)
+            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                ProjectRequirementRepository.repository_id == repository_uuid
+            )))
+        )
     else:
         user_ws_subq = select(WorkspaceMember.workspace_id).where(
             WorkspaceMember.user_id == current_user.id
@@ -148,7 +154,12 @@ async def get_traceability_matrix(
         )
 
     if repository_uuid and target_ws:
-        req_stmt = req_stmt.where(Requirement.repository_id == repository_uuid)
+        req_stmt = req_stmt.where(
+            (Requirement.repository_id == repository_uuid)
+            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                ProjectRequirementRepository.repository_id == repository_uuid
+            )))
+        )
 
     req_stmt = req_stmt.order_by(desc(Requirement.updated_at))
     req_res = await db.execute(req_stmt)

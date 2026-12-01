@@ -34,6 +34,7 @@ import {
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Repositories", href: "/repositories", icon: FolderGit2 },
+  { label: "Projects", href: "/projects", icon: FolderGit2 },
   { label: "Requirements", href: "/requirements", icon: Layers },
   { label: "AI Agent", href: "/agent", icon: Sparkles },
   { label: "Impact Analysis", href: "/analysis", icon: Activity },
@@ -75,6 +76,7 @@ function ProtectedLayoutContent({
 }) {
   const pathname = usePathname();
   const { user } = useUser();
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const syncOwnerUser = useWorkspaceStore((s) => s.syncOwnerUser);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -109,7 +111,9 @@ function ProtectedLayoutContent({
 
   const displayName = user?.username || backendUser?.name || user?.firstName || "User";
   const displayEmail = user?.emailAddresses[0]?.emailAddress || backendUser?.email || "";
-  const pageLabel = NAV_ITEMS.find((item) => pathname.startsWith(item.href))?.label || "Dashboard";
+  const pageLabel = pathname === "/projects" || pathname.startsWith("/workspaces/") && pathname.endsWith("/projects")
+    ? "Projects"
+    : NAV_ITEMS.find((item) => pathname.startsWith(item.href))?.label || "Dashboard";
 
   const isJoinFlow = pathname?.startsWith("/join");
 
@@ -213,12 +217,17 @@ function ProtectedLayoutContent({
           {/* Navigation Items */}
           <nav className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {
-              const isActive = pathname.startsWith(item.href);
+              const href = item.label === "Projects" && activeWorkspaceId
+                ? `/workspaces/${activeWorkspaceId}/projects`
+                : item.href;
+              const isActive = item.label === "Projects"
+                ? pathname === "/projects" || pathname.startsWith("/workspaces/") && pathname.endsWith("/projects")
+                : pathname.startsWith(item.href);
               const Icon = item.icon;
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  href={href}
                   title={item.label}
                   className={`flex items-center ${
                     isSidebarCollapsed ? "justify-center px-0 py-3" : "gap-3 px-3.5 py-2.5"
@@ -351,12 +360,17 @@ function ProtectedLayoutContent({
 
             <nav className="flex flex-col gap-1">
               {NAV_ITEMS.map((item) => {
-                const isActive = pathname.startsWith(item.href);
+                const href = item.label === "Projects" && activeWorkspaceId
+                  ? `/workspaces/${activeWorkspaceId}/projects`
+                  : item.href;
+                const isActive = item.label === "Projects"
+                  ? pathname === "/projects" || pathname.startsWith("/workspaces/") && pathname.endsWith("/projects")
+                  : pathname.startsWith(item.href);
                 const Icon = item.icon;
                 return (
                   <Link
                     key={item.href}
-                    href={item.href}
+                    href={href}
                     onClick={() => setIsMobileNavOpen(false)}
                     className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all ${
                       isActive

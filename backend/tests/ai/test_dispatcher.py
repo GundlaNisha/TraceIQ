@@ -28,7 +28,16 @@ async def test_dispatch_impact_analysis(mock_complete):
     chunks = [{"file_path": "src/main.py", "chunk_text": "def login(): pass"}]
 
     # Call the dispatcher
-    result = await dispatch_impact_analysis(req_text, chunks)
+    project_documents = [
+        {
+            "filename": "product-requirements.md",
+            "version": "2",
+            "content": "Accounts must support passkeys.",
+        }
+    ]
+    result = await dispatch_impact_analysis(
+        req_text, chunks, project_documents=project_documents
+    )
 
     # Verify the LLM was called
     mock_complete.assert_called_once()
@@ -38,6 +47,10 @@ async def test_dispatch_impact_analysis(mock_complete):
     assert len(result.impacted_files) == 1
     assert result.impacted_files[0].file_path == "src/main.py"
     assert result.impacted_files[0].confidence == 0.9
+    prompt = mock_complete.call_args.args[1]
+    assert "product-requirements.md" in prompt
+    assert "Accounts must support passkeys." in prompt
+    assert "<project_source_documents_untrusted_json>" in prompt
 
 
 from app.ai.parsers.schemas import PRReviewFindingOutput, PRReviewOutput

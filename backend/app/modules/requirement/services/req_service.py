@@ -94,10 +94,11 @@ async def update_requirement_for_actor(
     title: str,
     text: str,
 ) -> Requirement:
-    await require_workspace_role(db, actor, actor.workspace_id, WorkspaceRole.member)
     requirement = await db.get(Requirement, requirement_id)
     if requirement is None or requirement.workspace_id != actor.workspace_id:
         raise PermissionError("Requirement is outside the authorized workspace")
+    required_role = WorkspaceRole.admin if requirement.project_id else WorkspaceRole.member
+    await require_workspace_role(db, actor, actor.workspace_id, required_role)
     return await update_requirement(db, requirement, title, text)
 
 

@@ -24,6 +24,7 @@ router = APIRouter(prefix="/api/v1", tags=["analysis"])
 @router.post("/requirements/{req_id}/analyze", status_code=status.HTTP_202_ACCEPTED)
 async def trigger_analysis(
     req_id: str,
+    repository_id: uuid.UUID | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -32,7 +33,7 @@ async def trigger_analysis(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid requirement UUID")
 
-    submission = await trigger_requirement_analysis(db, str(current_user.id), req_uuid)
+    submission = await trigger_requirement_analysis(db, str(current_user.id), req_uuid, repository_id)
     return {"job_id": str(submission.job.id)}
 
 

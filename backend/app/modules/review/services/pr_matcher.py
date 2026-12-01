@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Literal
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +22,7 @@ from app.modules.jira.services.jira_service import (
 )
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
+from app.modules.project.models import ProjectRequirementRepository
 from app.modules.requirement.services.req_service import create_requirement
 
 logger = logging.getLogger(__name__)
@@ -101,7 +100,10 @@ async def resolve_requirement_for_pr(
         stmt = (
             select(Requirement)
             .where(
-                Requirement.repository_id == repository.id,
+                (Requirement.repository_id == repository.id)
+                | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                    ProjectRequirementRepository.repository_id == repository.id
+                ))),
                 Requirement.jira_issue_key.in_(candidate_keys),
             )
             .order_by(Requirement.updated_at.desc())
@@ -175,7 +177,12 @@ async def resolve_requirement_for_pr(
     # 5. Check active requirements in repository
     active_res = await db.execute(
         select(Requirement)
-        .where(Requirement.repository_id == repository.id)
+        .where(
+            (Requirement.repository_id == repository.id)
+            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                ProjectRequirementRepository.repository_id == repository.id
+            )))
+        )
         .order_by(Requirement.updated_at.desc())
         .limit(1)
     )

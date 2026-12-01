@@ -8,6 +8,7 @@ from app.core.deps import get_active_workspace_id, get_current_user
 from app.db.session import get_db
 from app.modules.auth.models.user import User
 from app.modules.repository.models.repo import Repository
+from app.modules.project.models import ProjectRequirementRepository
 from app.modules.requirement.models.req import Requirement, RequirementVersion
 from app.modules.requirement.schemas.req_schemas import (
     ReqCreate,
@@ -57,7 +58,12 @@ async def list_requirements(
 
         stmt = base_query.where(Requirement.workspace_id == target_ws)
         if repo_id:
-            stmt = stmt.where(Requirement.repository_id == repo_id)
+            stmt = stmt.where(
+                (Requirement.repository_id == repo_id)
+                | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                    ProjectRequirementRepository.repository_id == repo_id
+                )))
+            )
         stmt = stmt.order_by(Requirement.updated_at.desc())
         result = await db.execute(stmt)
     elif repo_id:
@@ -77,7 +83,12 @@ async def list_requirements(
         elif not is_owner:
             return []
 
-        stmt = base_query.where(Requirement.repository_id == repo_id).order_by(Requirement.updated_at.desc())
+        stmt = base_query.where(
+            (Requirement.repository_id == repo_id)
+            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                ProjectRequirementRepository.repository_id == repo_id
+            )))
+        ).order_by(Requirement.updated_at.desc())
         result = await db.execute(stmt)
     else:
         # Personal workspace / all accessible requirements
@@ -190,7 +201,7 @@ async def get_requirement(
         raise HTTPException(status_code=404, detail="Requirement not found")
 
     is_owner = req.user_id == current_user.id
-    if not is_owner and req.workspace_id:
+    if req.workspace_id:
         mem_res = await db.execute(
             select(WorkspaceMember).where(
                 WorkspaceMember.workspace_id == req.workspace_id,
@@ -222,7 +233,14 @@ async def patch_requirement(
         raise HTTPException(status_code=404, detail="Requirement not found")
 
     is_owner = req.user_id == current_user.id
-    if not is_owner and req.workspace_id:
+    if req.workspace_id and req.project_id:
+        mem = await db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == req.workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+        ))
+        if not mem or mem.role not in (WorkspaceRole.owner, WorkspaceRole.admin):
+            raise HTTPException(status_code=403, detail="Only workspace admins/owners can edit project requirements")
+    elif req.workspace_id:
         mem_res = await db.execute(
             select(WorkspaceMember).where(
                 WorkspaceMember.workspace_id == req.workspace_id,
@@ -254,7 +272,14 @@ async def delete_requirement(
         raise HTTPException(status_code=404, detail="Requirement not found")
 
     is_owner = req.user_id == current_user.id
-    if not is_owner and req.workspace_id:
+    if req.workspace_id and req.project_id:
+        mem = await db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == req.workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+        ))
+        if not mem or mem.role not in (WorkspaceRole.owner, WorkspaceRole.admin):
+            raise HTTPException(status_code=403, detail="Only workspace admins/owners can delete project requirements")
+    elif req.workspace_id:
         mem_res = await db.execute(
             select(WorkspaceMember).where(
                 WorkspaceMember.workspace_id == req.workspace_id,
@@ -271,6 +296,7 @@ async def delete_requirement(
 
     from app.modules.impact.models.impact import AnalysisJob, ImpactResult
     from app.modules.pr.models.draft import PRDraft
+    from app.modules.audit.models.audit import AuditLog
 
     # Cascade to ImpactResult first
     subq = select(AnalysisJob.id).where(AnalysisJob.requirement_id == req_uuid)
@@ -284,6 +310,12 @@ async def delete_requirement(
     )
 
     await db.delete(req)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        action="requirement.delete",
+        resource_type="requirement",
+        resource_id=str(req_uuid),
+    ))
     await db.commit()
 
 
@@ -303,7 +335,7 @@ async def list_requirement_versions(
         raise HTTPException(status_code=404, detail="Requirement not found")
 
     is_owner = req.user_id == current_user.id
-    if not is_owner and req.workspace_id:
+    if req.workspace_id:
         mem_res = await db.execute(
             select(WorkspaceMember).where(
                 WorkspaceMember.workspace_id == req.workspace_id,

@@ -163,6 +163,9 @@ export default function WorkspaceDetailClient({
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+            <Link href={`/workspaces/${workspaceId}/projects`} className="inline-flex h-9 items-center gap-2 rounded-md border border-border/60 bg-background px-3 text-xs font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
+              <FolderGit2 className="w-3.5 h-3.5" /> Projects
+            </Link>
             {canAdmin && (
               <Button
                 variant="outline"

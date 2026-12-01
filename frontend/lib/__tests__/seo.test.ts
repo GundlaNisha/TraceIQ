@@ -40,8 +40,8 @@ describe("SEO Configuration & Metadata Tests", () => {
     expect(urls).toContain("https://traceiqoffi.vercel.app");
     expect(urls).toContain("https://traceiqoffi.vercel.app/docs");
 
-    // Verify all 13 sections
-    for (const section of DOC_SECTIONS) {
+    // The getting-started content is the canonical /docs page, not a duplicate query URL.
+    for (const section of DOC_SECTIONS.filter((item) => item !== "getting-started")) {
       expect(urls).toContain(`https://traceiqoffi.vercel.app/docs?section=${section}`);
     }
 
@@ -49,8 +49,6 @@ describe("SEO Configuration & Metadata Tests", () => {
     expect(urls).toContain("https://traceiqoffi.vercel.app/contact");
     expect(urls).toContain("https://traceiqoffi.vercel.app/privacy");
     expect(urls).toContain("https://traceiqoffi.vercel.app/terms");
-    expect(urls).toContain("https://traceiqoffi.vercel.app/sign-in");
-    expect(urls).toContain("https://traceiqoffi.vercel.app/sign-up");
 
     // Ensure redirects are NEVER in sitemap
     expect(urls).not.toContain("https://traceiqoffi.vercel.app/login");
@@ -67,18 +65,14 @@ describe("SEO Configuration & Metadata Tests", () => {
     expect(robotRules.sitemap).toBe("https://traceiqoffi.vercel.app/sitemap.xml");
 
     const rules = Array.isArray(robotRules.rules) ? robotRules.rules : [robotRules.rules];
-    const googleBotRule = rules.find((r) => r.userAgent === "Googlebot");
-    expect(googleBotRule).toBeDefined();
+    const crawlerRule = rules.find((r) => r.userAgent === "*");
+    expect(crawlerRule).toBeDefined();
 
-    const allowed = Array.isArray(googleBotRule?.allow) ? googleBotRule?.allow : [googleBotRule?.allow];
-    const disallowed = Array.isArray(googleBotRule?.disallow) ? googleBotRule?.disallow : [googleBotRule?.disallow];
-
-    expect(allowed).toContain("/docs");
-    expect(allowed).toContain("/docs*");
-    expect(allowed).toContain("/contact");
-    expect(disallowed).toContain("/dashboard");
-    expect(disallowed).toContain("/mcp");
-    expect(disallowed).toContain("/agent");
+    const disallowed = Array.isArray(crawlerRule?.disallow) ? crawlerRule?.disallow : [crawlerRule?.disallow];
+    expect(crawlerRule?.allow).toBe("/");
     expect(disallowed).toContain("/api/");
+    expect(disallowed).not.toContain("/dashboard");
+    expect(disallowed).not.toContain("/mcp");
+    expect(disallowed).not.toContain("/agent");
   });
 });

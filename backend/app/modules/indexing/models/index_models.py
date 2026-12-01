@@ -18,6 +18,7 @@ class RepositoryFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
     language: Mapped[str] = mapped_column(String(50), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class CodeSymbol(UUIDPrimaryKeyMixin, Base):

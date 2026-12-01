@@ -1,3 +1,12 @@
+export interface PRReviewCodeSuggestion {
+  title: string;
+  file_path: string;
+  line_number: number | null;
+  rationale: string;
+  language: string;
+  suggested_code: string;
+}
+
 export interface PRReview {
   id: string;
   user_id: string;
@@ -13,6 +22,7 @@ export interface PRReview {
   pr_html_url: string;
   status: "queued" | "running" | "completed" | "failed";
   summary: string | null;
+  code_suggestions: Array<PRReviewCodeSuggestion | string>;
   created_at: string;
   repository_name?: string | null;
   workspace_name?: string | null;

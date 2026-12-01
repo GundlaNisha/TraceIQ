@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Literal
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +22,7 @@ from app.modules.jira.services.jira_service import (
 )
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
+from app.modules.project.models import ProjectRequirementRepository
 from app.modules.requirement.services.req_service import create_requirement
 
 logger = logging.getLogger(__name__)
@@ -68,9 +67,10 @@ async def resolve_requirement_for_pr(
     pr_body: str = "",
     head_ref: str = "",
     pr_number: int = 0,
-) -> tuple[Requirement, str]:
+    allow_unmatched_fallbacks: bool = True,
+) -> tuple[Requirement | None, str]:
     """
-    Autonomously resolves, imports, or synthesizes a Requirement for a Pull Request.
+    Resolves a requirement from PR context, with optional default/synthesis fallbacks.
 
     Returns:
         tuple[Requirement, resolution_method]
@@ -80,6 +80,11 @@ async def resolve_requirement_for_pr(
         - "repo_default"
         - "active_requirement"
         - "synthesized_from_pr"
+        - "no_requirement"
+
+    PR review entry points pass `allow_unmatched_fallbacks=False` so they only
+    attach requirements explicitly identified by Jira issue keys and never guess
+    from repository defaults or synthesize a requirement from PR prose.
     """
     # 1. Extract Jira keys in priority order: Title -> Branch/Head Ref -> PR Body
     candidate_keys: list[str] = []
@@ -101,7 +106,10 @@ async def resolve_requirement_for_pr(
         stmt = (
             select(Requirement)
             .where(
-                Requirement.repository_id == repository.id,
+                (Requirement.repository_id == repository.id)
+                | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                    ProjectRequirementRepository.repository_id == repository.id
+                ))),
                 Requirement.jira_issue_key.in_(candidate_keys),
             )
             .order_by(Requirement.updated_at.desc())
@@ -160,6 +168,14 @@ async def resolve_requirement_for_pr(
                 f"JIT Jira import skipped/failed for keys {candidate_keys}: {jit_err!s}"
             )
 
+    if not allow_unmatched_fallbacks:
+        logger.info(
+            "No Jira requirement matched PR #%s in repo %s; reviewing without requirement grounding",
+            pr_number,
+            repository.id,
+        )
+        return None, "no_requirement"
+
     # 4. Check repository configured default requirement
     if repository.default_requirement_id:
         def_res = await db.execute(
@@ -175,7 +191,12 @@ async def resolve_requirement_for_pr(
     # 5. Check active requirements in repository
     active_res = await db.execute(
         select(Requirement)
-        .where(Requirement.repository_id == repository.id)
+        .where(
+            (Requirement.repository_id == repository.id)
+            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
+                ProjectRequirementRepository.repository_id == repository.id
+            )))
+        )
         .order_by(Requirement.updated_at.desc())
         .limit(1)
     )

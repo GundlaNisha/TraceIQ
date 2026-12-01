@@ -1,6 +1,6 @@
 import logging
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import OperationalError
 
 from app.ai.router.dispatcher import dispatch_impact_analysis
@@ -13,6 +13,7 @@ from app.modules.indexing.models.index_models import (
     RepositoryFile,
 )
 from app.modules.repository.models.repo import Repository  # noqa: F401
+from app.modules.project.models import ProjectDocument
 from app.modules.requirement.models.req import Requirement
 from app.modules.retrieval.services.semantic import hybrid_code_search
 from app.workers.celery_app import celery_app
@@ -41,6 +42,49 @@ async def _run_impact_analysis_async(job_id: str):
             stmt_req = select(Requirement).where(Requirement.id == job.requirement_id)
             result_req = await db.execute(stmt_req)
             req = result_req.scalar_one()
+
+            project_documents: list[dict[str, str]] = []
+            if req.project_id:
+                latest_document_versions = (
+                    select(
+                        ProjectDocument.id.label("document_id"),
+                        func.row_number()
+                        .over(
+                            partition_by=ProjectDocument.filename_key,
+                            order_by=ProjectDocument.version_number.desc(),
+                        )
+                        .label("version_rank"),
+                    )
+                    .where(ProjectDocument.project_id == req.project_id)
+                    .subquery()
+                )
+                docs = await db.execute(
+                    select(
+                        ProjectDocument.filename,
+                        ProjectDocument.version_number,
+                        func.substr(ProjectDocument.content, 1, 6000),
+                    )
+                    .join(
+                        latest_document_versions,
+                        latest_document_versions.c.document_id == ProjectDocument.id,
+                    )
+                    .where(latest_document_versions.c.version_rank == 1)
+                    .order_by(ProjectDocument.filename_key)
+                    .limit(10)
+                )
+                remaining_chars = 24_000
+                for filename, version_number, content in docs.all():
+                    if remaining_chars <= 0:
+                        break
+                    excerpt = content[: min(4_000, remaining_chars)]
+                    project_documents.append(
+                        {
+                            "filename": filename,
+                            "version": str(version_number),
+                            "content": excerpt,
+                        }
+                    )
+                    remaining_chars -= len(excerpt)
 
             # 4. Multi-Signal Hybrid Code Search to find seed candidate files (< 15ms)
             search_results = await hybrid_code_search(
@@ -111,7 +155,13 @@ async def _run_impact_analysis_async(job_id: str):
             await db.commit()
 
             # 7. Dispatch Graph-Augmented Impact Analysis to AI
-            ai_result = await dispatch_impact_analysis(req.text, chunks, dependencies)
+            ai_result = await dispatch_impact_analysis(
+                req.text,
+                chunks,
+                dependencies,
+                project_documents,
+                cache_scope=str(job.repository_id),
+            )
 
             # 8. Set progress=85
             job.progress = 85

@@ -32,7 +32,7 @@ export function NotificationsMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
-  const { data: invitations, isLoading } = useMyWorkspaceInvitations();
+  const { data: invitations, isLoading, isError, refetch } = useMyWorkspaceInvitations();
   const { mutate: acceptInvite } = useAcceptInvite();
   const { mutate: declineInvite } = useDeclineInvite();
   const { setActiveWorkspace } = useWorkspaceStore();
@@ -127,6 +127,11 @@ export function NotificationsMenu() {
               <div className="py-8 flex flex-col items-center justify-center gap-2 text-muted-foreground">
                 <Loader2 className="w-5 h-5 animate-spin text-accent" />
                 <span className="text-xs">Loading notifications…</span>
+              </div>
+            ) : isError ? (
+              <div className="px-5 py-8 text-center">
+                <p role="alert" className="text-xs font-medium text-rose-700">Invitations could not be loaded.</p>
+                <button type="button" onClick={() => void refetch()} className="mt-2 text-xs font-semibold text-accent hover:underline">Try again</button>
               </div>
             ) : pendingCount > 0 ? (
               invitations?.map((inv) => {

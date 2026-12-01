@@ -511,7 +511,7 @@ export function useMyWorkspaceInvitations() {
     queryFn: async () => {
       const res = await fetchApi("/api/v1/workspaces/invites/me", {});
       if (!res.ok) {
-        return [] as UserInvitation[];
+        throw new Error("Could not load workspace invitations");
       }
       return res.json() as Promise<UserInvitation[]>;
     },

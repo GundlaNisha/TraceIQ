@@ -28,7 +28,16 @@ async def test_dispatch_impact_analysis(mock_complete):
     chunks = [{"file_path": "src/main.py", "chunk_text": "def login(): pass"}]
 
     # Call the dispatcher
-    result = await dispatch_impact_analysis(req_text, chunks)
+    project_documents = [
+        {
+            "filename": "product-requirements.md",
+            "version": "2",
+            "content": "Accounts must support passkeys.",
+        }
+    ]
+    result = await dispatch_impact_analysis(
+        req_text, chunks, project_documents=project_documents
+    )
 
     # Verify the LLM was called
     mock_complete.assert_called_once()
@@ -38,9 +47,17 @@ async def test_dispatch_impact_analysis(mock_complete):
     assert len(result.impacted_files) == 1
     assert result.impacted_files[0].file_path == "src/main.py"
     assert result.impacted_files[0].confidence == 0.9
+    prompt = mock_complete.call_args.args[1]
+    assert "product-requirements.md" in prompt
+    assert "Accounts must support passkeys." in prompt
+    assert "<project_source_documents_untrusted_json>" in prompt
 
 
-from app.ai.parsers.schemas import PRReviewFindingOutput, PRReviewOutput
+from app.ai.parsers.schemas import (
+    PRReviewCodeSuggestionOutput,
+    PRReviewFindingOutput,
+    PRReviewOutput,
+)
 from app.ai.router.dispatcher import dispatch_pr_review
 
 
@@ -49,6 +66,16 @@ from app.ai.router.dispatcher import dispatch_pr_review
 async def test_dispatch_pr_review(mock_complete):
     mock_result = PRReviewOutput(
         summary="PR implements requirement with minor missing test.",
+        code_suggestions=[
+            PRReviewCodeSuggestionOutput(
+                title="Reuse validation logic",
+                file_path="src/main.py",
+                line_number=10,
+                rationale="The same validation is repeated in this changed function.",
+                language="python",
+                suggested_code="def validate_swipe(payload):\n    return bool(payload)",
+            )
+        ],
         findings=[
             PRReviewFindingOutput(
                 file_path="src/main.py",
@@ -72,3 +99,5 @@ async def test_dispatch_pr_review(mock_complete):
     assert isinstance(result, PRReviewOutput)
     assert len(result.findings) == 1
     assert result.findings[0].requirement_gap is not None
+    assert result.code_suggestions[0].suggested_code.startswith("def validate_swipe")
+    assert "code_suggestions" in mock_complete.call_args.args[1]

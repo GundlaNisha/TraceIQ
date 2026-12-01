@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.request_limits import ProjectDocumentUploadLimitMiddleware
 from app.db.session import get_db
 from app.mcp.auth.routes import router as mcp_oauth_router
 from app.mcp.server import create_mcp_http_app, create_mcp_server
@@ -34,6 +35,7 @@ from app.modules.retrieval.routes.search import router as search_router
 from app.modules.review.routes.pr_review import router as pr_review_router
 from app.modules.traceability.routes.traceability import router as traceability_router
 from app.modules.workspace.routes.workspace import router as workspace_router
+from app.modules.project.routes import router as project_router
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +105,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Accept", "Authorization", "Content-Type", "X-Workspace-Id"],
 )
+app.add_middleware(
+    ProjectDocumentUploadLimitMiddleware,
+    max_bytes=1_048_576 + 65_536,
+    allowed_origins=cors_origins,
+)
 
 
 @app.middleware("http")
@@ -163,6 +170,7 @@ app.include_router(github_webhook_router)
 app.include_router(github_prs_router)
 app.include_router(github_checks_router)
 app.include_router(workspace_router)
+app.include_router(project_router)
 app.include_router(jira_router)
 app.include_router(agent_router)
 app.include_router(mcp_oauth_router)

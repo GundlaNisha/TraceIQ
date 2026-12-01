@@ -1,6 +1,8 @@
 import tiktoken
 
-MAX_CONTEXT_TOKENS = 60_000
+# Keep retrieved code context focused; requirement documents and instructions
+# have separate budgets and should not crowd out the highest-ranked code chunks.
+MAX_CONTEXT_TOKENS = 16_000
 enc = tiktoken.get_encoding("cl100k_base")
 
 
@@ -19,7 +21,7 @@ def build_context(chunks: list[dict]) -> str:
         tokens = len(enc.encode(block))
 
         if total + tokens > MAX_CONTEXT_TOKENS:
-            break
+            continue
 
         parts.append(block)
         total += tokens

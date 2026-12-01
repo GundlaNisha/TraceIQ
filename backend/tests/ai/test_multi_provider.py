@@ -160,7 +160,10 @@ async def test_all_providers_fail_raises_aggregate_error(mock_router):
     assert "gemini" in err
     assert "opencode" in err
     assert "groq" in err
-    assert "Service Unavailable 503" in err
+    # Provider exception messages are intentionally omitted from the aggregate
+    # error so credentials and provider response details cannot leak upstream.
+    assert "RuntimeError" in err
+    assert "Service Unavailable 503" not in err
 
 
 @pytest.mark.asyncio

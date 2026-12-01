@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class ReviewCreate(BaseModel):
@@ -48,6 +48,15 @@ class PRReviewCreate(BaseModel):
     requirement_id: uuid.UUID | None = None
 
 
+class PRReviewCodeSuggestionResponse(BaseModel):
+    title: str
+    file_path: str
+    line_number: int | None = None
+    rationale: str
+    language: str
+    suggested_code: str
+
+
 class PRReviewResponse(BaseModel):
     id: uuid.UUID
     user_id: str
@@ -63,6 +72,9 @@ class PRReviewResponse(BaseModel):
     pr_html_url: str
     status: str
     summary: str | None = None
+    code_suggestions: list[PRReviewCodeSuggestionResponse | str] = Field(
+        default_factory=list
+    )
     created_at: datetime
     repository_name: str | None = None
     workspace_name: str | None = None

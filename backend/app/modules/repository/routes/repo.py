@@ -71,8 +71,6 @@ async def require_repository_access(
     repo = await db.get(Repository, repo_uuid)
     if repo is None:
         raise HTTPException(status_code=404, detail="Repository not found")
-    if repo.user_id == current_user.id:
-        return
     if repo.workspace_id:
         is_member = await db.scalar(
             select(WorkspaceMember.id).where(
@@ -82,6 +80,8 @@ async def require_repository_access(
         )
         if is_member is not None:
             return
+    elif repo.user_id == current_user.id:
+        return
     raise HTTPException(status_code=403, detail="Not authorized to view this repository")
 
 
@@ -265,7 +265,7 @@ async def get_repository(
 
     repo, ws_name = row
     is_owner = repo.user_id == current_user.id
-    if not is_owner and repo.workspace_id:
+    if repo.workspace_id:
         from app.modules.workspace.models.workspace import WorkspaceMember
 
         member_res = await db.execute(
@@ -400,7 +400,7 @@ async def delete_repository(
         raise HTTPException(status_code=404, detail="Repository not found")
 
     is_owner = repo.user_id == current_user.id
-    if not is_owner and repo.workspace_id:
+    if repo.workspace_id:
         from app.modules.workspace.models.workspace import WorkspaceMember, WorkspaceRole
 
         member_res = await db.execute(
@@ -428,6 +428,8 @@ async def delete_repository(
         RepositoryFile,
     )
     from app.modules.pr.models.draft import PRDraft
+    from app.modules.audit.models.audit import AuditLog
+    from app.modules.project.models import ProjectRepository, ProjectRequirementRepository
     from app.modules.repository.models.repo import RepositorySnapshot
     from app.modules.requirement.models.req import Requirement, RequirementVersion
     from app.modules.review.models.rev_models import (
@@ -438,6 +440,29 @@ async def delete_repository(
         PRReviewFinding,
         ReviewFinding,
     )
+
+    # Preserve project-wide requirements anchored to this repository where another
+    # mapped project repository can become their compatibility anchor.
+    project_requirements = await db.execute(select(Requirement).where(
+        Requirement.repository_id == repo_uuid, Requirement.project_id.is_not(None)
+    ))
+    for requirement in project_requirements.scalars().all():
+        replacement_repo_id = await db.scalar(
+            select(ProjectRequirementRepository.repository_id)
+            .join(ProjectRepository, ProjectRepository.repository_id == ProjectRequirementRepository.repository_id)
+            .where(
+                ProjectRequirementRepository.requirement_id == requirement.id,
+                ProjectRequirementRepository.repository_id != repo_uuid,
+                ProjectRepository.project_id == requirement.project_id,
+            )
+            .limit(1)
+        )
+        if replacement_repo_id is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Move or unmap this project's shared requirements before deleting its only mapped repository",
+            )
+        requirement.repository_id = replacement_repo_id
 
     # 1. PR Reviews, file diffs & findings
     subq_pr_rev = select(PRReview.id).where(PRReview.repository_id == repo_uuid)
@@ -451,7 +476,9 @@ async def delete_repository(
 
     # 2. PR Drafts (referencing either commit_events or requirements) & Commit Events
     subq_ce = select(CommitEvent.id).where(CommitEvent.repository_id == repo_uuid)
-    subq_req = select(Requirement.id).where(Requirement.repository_id == repo_uuid)
+    subq_req = select(Requirement.id).where(
+        Requirement.repository_id == repo_uuid, Requirement.project_id.is_(None)
+    )
     await db.execute(
         delete(PRDraft).where(
             PRDraft.requirement_id.in_(subq_req) | PRDraft.commit_event_id.in_(subq_ce)
@@ -475,7 +502,9 @@ async def delete_repository(
             RequirementVersion.requirement_id.in_(subq_req)
         )
     )
-    await db.execute(delete(Requirement).where(Requirement.repository_id == repo_uuid))
+    await db.execute(delete(Requirement).where(
+        Requirement.repository_id == repo_uuid, Requirement.project_id.is_(None)
+    ))
 
     # 4. Code index & snapshots (delete child embeddings/symbols before chunks/files)
     subq_chunks = select(CodeChunk.id).where(CodeChunk.repository_id == repo_uuid)
@@ -496,6 +525,12 @@ async def delete_repository(
     )
 
     await db.delete(repo)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        action="repository.delete",
+        resource_type="repository",
+        resource_id=str(repo_uuid),
+    ))
     await db.commit()
     await cache.delete_pattern(f"repo:{repo_id}:detail*")
     await cache.invalidate_user(current_user.id, "repos")

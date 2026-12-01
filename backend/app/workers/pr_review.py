@@ -6,7 +6,11 @@ import httpx
 from celery.utils.log import get_task_logger
 from sqlalchemy import select
 
-from app.ai.parsers.schemas import PRReviewFindingOutput, PRReviewOutput
+from app.ai.parsers.schemas import (
+    PRReviewCodeSuggestionOutput,
+    PRReviewFindingOutput,
+    PRReviewOutput,
+)
 from app.ai.router.dispatcher import dispatch_pr_review
 from app.db.session import get_worker_session
 from app.modules.auth.models.user import User  # noqa: F401
@@ -16,7 +20,6 @@ from app.modules.github.services.auth import (
     get_installation_token,
 )
 from app.modules.github.services.checks import build_ci_context, fetch_pr_checks
-from app.modules.impact.models.impact import AnalysisJob, ImpactResult
 from app.modules.impact.services.auto_blast_radius import ensure_pr_blast_radius
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
@@ -145,6 +148,7 @@ async def _post_pr_review_to_github(
     token: str,
     summary: str,
     findings: list,
+    code_suggestions: list[dict[str, object] | str] | None = None,
 ) -> None:
     """Post all findings as a GitHub PR Review or PR Issue Comment."""
     severity_order = {"high": 0, "medium": 1, "low": 2}
@@ -177,6 +181,12 @@ async def _post_pr_review_to_github(
         sections.append(
             "### 🔵 Low Severity\n" + "\n\n---\n\n".join(format_finding(f) for f in low)
         )
+    if not sorted_findings:
+        sections.append("_No actionable findings were identified in the supplied diff._ ✅")
+    sections.append(
+        "### 💡 Code Suggestions / Improvements\n"
+        + _format_code_suggestions_for_github(code_suggestions or [])
+    )
 
     stats = f"🔴 {len(high)} High · 🟡 {len(medium)} Medium · 🔵 {len(low)} Low"
     body = (
@@ -229,6 +239,51 @@ async def _post_pr_review_to_github(
                 )
         except Exception as exc:
             logger.error(f"Failed to post PR comment fallback: {exc!s}")
+
+
+def _escape_github_markdown_text(value: str) -> str:
+    """Render model-authored prose as plain text without links or mentions."""
+    escaped = value.replace("\\", "\\\\")
+    escaped = re.sub(r"([`*_{}\[\]()#+.!|>~-])", r"\\\1", escaped)
+    return escaped.replace("@", "@\u200b").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _format_code_suggestions_for_github(
+    suggestions: list[dict[str, object] | str],
+) -> str:
+    """Format bounded code proposals as fenced snippets for a GitHub review."""
+    rendered: list[str] = []
+    for index, suggestion in enumerate(suggestions[:3], start=1):
+        if isinstance(suggestion, str):
+            # Preserve display for historical reviews from the text-only contract.
+            rendered.append(f"- {_escape_github_markdown_text(suggestion[:1200])}")
+            continue
+
+        title = str(suggestion.get("title", "Code improvement"))[:160]
+        path = str(suggestion.get("file_path", ""))[:1024].replace("`", "")
+        rationale = str(suggestion.get("rationale", ""))[:1200]
+        language = re.sub(
+            r"[^a-zA-Z0-9_+#.-]", "", str(suggestion.get("language", ""))
+        )[:32]
+        code = str(suggestion.get("suggested_code", ""))[:2500]
+        line_number = suggestion.get("line_number")
+        location = f"{path}:{line_number}" if isinstance(line_number, int) else path
+        fence_length = max(
+            3, max((len(run) for run in re.findall(r"`+", code)), default=2) + 1
+        )
+        fence = "`" * fence_length
+        rendered.append(
+            f"#### {index}. {_escape_github_markdown_text(title)}\n"
+            f"**File:** `{location}`\n\n"
+            f"{_escape_github_markdown_text(rationale)}\n\n"
+            f"{fence}{language}\n{code}\n{fence}"
+        )
+
+    return (
+        "\n\n".join(rendered)
+        if rendered
+        else "_No safe, diff-grounded code snippet was generated._"
+    )
 
 
 async def _process_pr_review(pr_review_id: str) -> None:
@@ -323,11 +378,12 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 pr_review.pr_title = pr_title
                 await session.commit()
 
-            # 6. Autonomous Requirement Resolution & Grounding
+            # 6. Resolve only an explicitly referenced Jira requirement. Without
+            # one, run a normal code/security review instead of inventing criteria.
             req_record = None
             if not requirement_id:
                 logger.info(
-                    f"No requirement_id linked on PRReview {pr_review_id}. Autonomously resolving..."
+                    f"No requirement_id linked on PRReview {pr_review_id}; checking for an explicit Jira key."
                 )
                 matched_req, resolution_method = await resolve_requirement_for_pr(
                     db=session,
@@ -336,6 +392,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     pr_body=pr_body,
                     head_ref=head_ref,
                     pr_number=pr_number,
+                    allow_unmatched_fallbacks=False,
                 )
                 if matched_req:
                     requirement_id = matched_req.id
@@ -343,7 +400,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     req_record = matched_req
                     await session.commit()
                     logger.info(
-                        f"Autonomously attached requirement {matched_req.id} ({resolution_method}) to PRReview {pr_review_id}"
+                        f"Attached requirement {matched_req.id} ({resolution_method}) to PRReview {pr_review_id}"
                     )
             else:
                 req_result = await session.execute(
@@ -385,6 +442,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
 
             # 9. Parallel / Chunked AI Review Execution
             all_findings: list[PRReviewFindingOutput] = []
+            all_code_suggestions: list[PRReviewCodeSuggestionOutput] = []
             final_summary = ""
 
             if len(file_patches) > 4:
@@ -407,6 +465,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                         req_text,
                         analysis_context,
                         ci_context,
+                        cache_scope=str(repository_id),
                     )
 
                 tasks = [
@@ -419,6 +478,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 for res in batch_results:
                     if isinstance(res, PRReviewOutput):
                         all_findings.extend(res.findings)
+                        all_code_suggestions.extend(res.code_suggestions)
                         if res.summary:
                             summaries.append(res.summary)
                     elif isinstance(res, Exception):
@@ -433,10 +493,34 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     pr_diff = pr_diff[:120_000] + "\n\n[... diff truncated ...]"
 
                 ai_result = await dispatch_pr_review(
-                    pr_title, pr_diff, req_text, analysis_context, ci_context
+                    pr_title,
+                    pr_diff,
+                    req_text,
+                    analysis_context,
+                    ci_context,
+                    cache_scope=str(repository_id),
                 )
                 all_findings = ai_result.findings
+                all_code_suggestions = ai_result.code_suggestions
                 final_summary = ai_result.summary
+
+            changed_paths = {patch["file_path"] for patch in file_patches}
+            unique_suggestions: list[dict[str, object] | str] = []
+            seen_suggestions: set[str] = set()
+            for suggestion in all_code_suggestions:
+                path = suggestion.file_path.strip()
+                code = suggestion.suggested_code.strip()
+                if path not in changed_paths or not code:
+                    continue
+                normalized = suggestion.model_copy(
+                    update={"file_path": path, "suggested_code": code[:2500]}
+                )
+                key = f"{path.casefold()}\0{code.casefold()}"
+                if key not in seen_suggestions:
+                    unique_suggestions.append(normalized.model_dump())
+                    seen_suggestions.add(key)
+                if len(unique_suggestions) == 3:
+                    break
 
             # 8. Persist per-file raw diffs (powers the inline diff viewer)
             for patch_info in file_patches:
@@ -466,6 +550,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 saved_findings.append(rf)
 
             pr_review.summary = final_summary
+            pr_review.code_suggestions = unique_suggestions
             pr_review.status = "completed"
             await session.commit()
 
@@ -479,6 +564,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                             token,
                             final_summary,
                             saved_findings,
+                            unique_suggestions,
                         )
                         logger.info(
                             f"⚡ Automated PR review comment posted to GitHub PR #{pr_number} in {repo_full_name}"

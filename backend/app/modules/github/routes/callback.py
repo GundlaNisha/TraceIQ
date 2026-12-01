@@ -31,7 +31,10 @@ async def _resolve_user_installation(
     """Helper to find or auto-link a GitHub installation for the user."""
     # 1. Direct match by user_id
     result = await db.execute(
-        select(GithubInstallation).where(GithubInstallation.user_id == current_user_id)
+        select(GithubInstallation)
+        .where(GithubInstallation.user_id == current_user_id)
+        .order_by(GithubInstallation.created_at.desc())
+        .limit(1)
     )
     installation = result.scalar_one_or_none()
     if installation:

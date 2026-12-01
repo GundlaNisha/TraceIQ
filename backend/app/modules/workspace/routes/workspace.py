@@ -523,7 +523,9 @@ async def invite_member(
         raise NotFoundError("Workspace not found")
 
     # Check if the email is already a member
-    user_result = await db.execute(select(User).where(User.email == body.email))
+    user_result = await db.execute(
+        select(User).where(func.lower(User.email) == body.email.strip().lower())
+    )
     existing_user = user_result.scalar_one_or_none()
     if existing_user:
         existing_member = await _get_member(workspace_id, existing_user.id, db)
@@ -543,6 +545,8 @@ async def invite_member(
     await db.commit()
     await db.refresh(invitation)
     await cache.invalidate_workspace(workspace_id, "invites")
+    if existing_user:
+        await cache.invalidate_user(existing_user.id, "invites")
     return invitation
 
 

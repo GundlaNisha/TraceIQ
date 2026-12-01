@@ -384,8 +384,8 @@ async def test_audit_missing_tests_filters_non_code_files_and_targets_languages(
 
 
 @pytest.mark.asyncio
-async def test_pre_review_node_existing_pr_review_vs_draft_flow():
-    """Verify pre_review_node distinguishes between reviewing an existing PR vs drafting a new PR."""
+async def test_pre_review_node_reviews_existing_pr_and_standalone_diff():
+    """A supplied diff is reviewed directly; only tagged/live PRs are labeled as PR reviews."""
     from app.modules.agent.graphs.nodes import pre_review_node
     from langchain_core.messages import HumanMessage
 
@@ -414,7 +414,7 @@ async def test_pre_review_node_existing_pr_review_vs_draft_flow():
     assert "Click 'Generate PR Draft'" not in str(pr_out["messages"][0].content)
     assert "tool_invocations" in pr_out
 
-    # 2. Authoring / feature drafting flow (not an existing PR)
+    # 2. A standalone pre-review is an analysis result, not a PR-draft action.
     draft_state = _base_state(
         repository_id=repo_id,
         current_phase="reviewing",
@@ -424,11 +424,10 @@ async def test_pre_review_node_existing_pr_review_vs_draft_flow():
     )
     draft_out = await pre_review_node(draft_state)
 
-    assert draft_out["current_phase"] == "awaiting_pr_approval"
-    assert draft_out["next_step"] == "hitl_pre_review"
-    assert draft_out["pending_approval"] is not None
-    assert draft_out["pending_approval"]["action_type"] == "confirm_review_standards"
-    assert "Click **'Generate PR Draft'**" in str(draft_out["messages"][0].content)
+    assert draft_out["current_phase"] == "completed"
+    assert draft_out["next_step"] == "completed"
+    assert draft_out["pending_approval"] is None
+    assert "Pre-Review & Test Gap Analysis" in str(draft_out["messages"][0].content)
 
 
 

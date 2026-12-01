@@ -14,6 +14,7 @@ const baseReview: PRReview = {
   pr_html_url: "https://github.com/Sri-dinesh/resume-builder-ai/pull/11",
   status: "completed",
   summary: "All checks pass",
+  code_suggestions: [],
   created_at: "2026-11-27T12:00:00Z",
 };
 

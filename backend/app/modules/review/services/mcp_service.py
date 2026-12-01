@@ -167,6 +167,7 @@ async def post_workspace_pr_review_to_github(
         token=token,
         summary=pr_review.summary or "PR review completed.",
         findings=findings,
+        code_suggestions=pr_review.code_suggestions or [],
     )
     db.add(
         AuditLog(

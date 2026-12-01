@@ -138,6 +138,7 @@ def _build_pr_review_response(
         pr_html_url=pr_review.pr_html_url,
         status=pr_review.status,
         summary=pr_review.summary,
+        code_suggestions=pr_review.code_suggestions or [],
         created_at=pr_review.created_at,
         repository_name=repo_name,
         workspace_id=ws_id,
@@ -398,6 +399,7 @@ async def post_review_comment_to_github(
         token=token,
         summary=pr_review.summary or "PR review completed.",
         findings=findings,
+        code_suggestions=pr_review.code_suggestions or [],
     )
 
     return {"success": True, "message": "PR review successfully commented on GitHub!"}
@@ -433,6 +435,7 @@ async def rerun_pr_review(
 
     pr_review.status = "queued"
     pr_review.summary = None
+    pr_review.code_suggestions = []
     await db.commit()
     await db.refresh(pr_review)
 

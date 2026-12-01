@@ -67,9 +67,10 @@ async def resolve_requirement_for_pr(
     pr_body: str = "",
     head_ref: str = "",
     pr_number: int = 0,
-) -> tuple[Requirement, str]:
+    allow_unmatched_fallbacks: bool = True,
+) -> tuple[Requirement | None, str]:
     """
-    Autonomously resolves, imports, or synthesizes a Requirement for a Pull Request.
+    Resolves a requirement from PR context, with optional default/synthesis fallbacks.
 
     Returns:
         tuple[Requirement, resolution_method]
@@ -79,6 +80,11 @@ async def resolve_requirement_for_pr(
         - "repo_default"
         - "active_requirement"
         - "synthesized_from_pr"
+        - "no_requirement"
+
+    PR review entry points pass `allow_unmatched_fallbacks=False` so they only
+    attach requirements explicitly identified by Jira issue keys and never guess
+    from repository defaults or synthesize a requirement from PR prose.
     """
     # 1. Extract Jira keys in priority order: Title -> Branch/Head Ref -> PR Body
     candidate_keys: list[str] = []
@@ -161,6 +167,14 @@ async def resolve_requirement_for_pr(
             logger.warning(
                 f"JIT Jira import skipped/failed for keys {candidate_keys}: {jit_err!s}"
             )
+
+    if not allow_unmatched_fallbacks:
+        logger.info(
+            "No Jira requirement matched PR #%s in repo %s; reviewing without requirement grounding",
+            pr_number,
+            repository.id,
+        )
+        return None, "no_requirement"
 
     # 4. Check repository configured default requirement
     if repository.default_requirement_id:

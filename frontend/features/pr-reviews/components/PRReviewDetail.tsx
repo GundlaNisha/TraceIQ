@@ -12,7 +12,7 @@ import {
   CheckCircle2, XCircle, Clock, Loader2, ExternalLink,
   AlertTriangle, AlertCircle, Info, Sparkles, GitPullRequest, ArrowLeft,
   MessageSquarePlus, Check, FileCode2, List, RefreshCw, Trash2,
-  Building2, FolderGit2,
+  Building2, FolderGit2, Lightbulb,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -394,6 +394,48 @@ export function PRReviewDetail({ reviewId }: Props) {
               isLoading={diffsLoading}
             />
           )}
+
+          <section className="mt-8 rounded-2xl border border-amber-200/70 bg-gradient-to-br from-amber-50/80 via-white to-white p-5 shadow-sm sm:p-6" aria-labelledby="code-suggestions-title">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-white text-amber-600 shadow-xs"><Lightbulb className="h-5 w-5" /></span>
+              <div className="min-w-0 flex-1">
+                <h2 id="code-suggestions-title" className="font-serif text-lg font-semibold tracking-tight text-foreground">Code Suggestions / Improvements</h2>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Concrete code changes suggested by the AI, based on files in this PR. Suggestions are examples and are never applied automatically.</p>
+                {review.code_suggestions.length > 0 ? (
+                  <ol className="mt-4 space-y-2">
+                    {review.code_suggestions.map((suggestion, index) => {
+                      if (typeof suggestion === "string") {
+                        return (
+                          <li key={`${index}-${suggestion}`} className="rounded-xl border border-amber-100 bg-white/90 px-4 py-3 text-sm leading-relaxed text-foreground">
+                            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-amber-700">Text suggestion from an earlier review</div>
+                            {suggestion}
+                          </li>
+                        );
+                      }
+
+                      return (
+                        <li key={`${index}-${suggestion.file_path}-${suggestion.title}`} className="overflow-hidden rounded-xl border border-amber-100 bg-white/90 text-sm text-foreground">
+                          <div className="flex items-start gap-3 px-4 py-3">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-[11px] font-bold text-amber-800">{index + 1}</span>
+                            <div className="min-w-0">
+                              <h3 className="font-semibold">{suggestion.title}</h3>
+                              <p className="mt-1 text-xs font-mono text-muted-foreground">
+                                {suggestion.file_path}{suggestion.line_number ? `:${suggestion.line_number}` : ""}
+                              </p>
+                              <p className="mt-2 leading-relaxed">{suggestion.rationale}</p>
+                            </div>
+                          </div>
+                          <pre className="max-h-96 overflow-auto border-t border-slate-800 bg-slate-950 px-4 py-3 text-xs leading-relaxed text-slate-100"><code className={`language-${suggestion.language}`}>{suggestion.suggested_code}</code></pre>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : (
+                  <p className="mt-3 rounded-xl border border-border/50 bg-white/80 px-3.5 py-3 text-sm text-muted-foreground">No diff-grounded code snippet was returned for this review. Rerun the review after updating the backend prompt/worker if this is an older result.</p>
+                )}
+              </div>
+            </div>
+          </section>
         </div>
       )}
 

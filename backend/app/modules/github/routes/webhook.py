@@ -100,8 +100,9 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                             pr_body=pr_body,
                             head_ref=head_ref,
                             pr_number=pr_number,
+                            allow_unmatched_fallbacks=False,
                         )
-                        resolved_req_id = matched_req.id if matched_req else repo.default_requirement_id
+                        resolved_req_id = matched_req.id if matched_req else None
 
                         logger.info(
                             f"Triggering automated AI review for PR #{pr_number} in {repo_url} "

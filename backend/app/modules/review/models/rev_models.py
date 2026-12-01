@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base.mixins import TimestampMixin, UUIDPrimaryKeyMixin
@@ -57,6 +57,9 @@ class PRReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(50), default="queued"
     )  # queued | running | completed | failed
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code_suggestions: Mapped[list[dict[str, object] | str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
 
 
 class PRReviewFinding(UUIDPrimaryKeyMixin, TimestampMixin, Base):

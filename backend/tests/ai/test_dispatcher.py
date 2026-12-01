@@ -53,7 +53,11 @@ async def test_dispatch_impact_analysis(mock_complete):
     assert "<project_source_documents_untrusted_json>" in prompt
 
 
-from app.ai.parsers.schemas import PRReviewFindingOutput, PRReviewOutput
+from app.ai.parsers.schemas import (
+    PRReviewCodeSuggestionOutput,
+    PRReviewFindingOutput,
+    PRReviewOutput,
+)
 from app.ai.router.dispatcher import dispatch_pr_review
 
 
@@ -62,6 +66,16 @@ from app.ai.router.dispatcher import dispatch_pr_review
 async def test_dispatch_pr_review(mock_complete):
     mock_result = PRReviewOutput(
         summary="PR implements requirement with minor missing test.",
+        code_suggestions=[
+            PRReviewCodeSuggestionOutput(
+                title="Reuse validation logic",
+                file_path="src/main.py",
+                line_number=10,
+                rationale="The same validation is repeated in this changed function.",
+                language="python",
+                suggested_code="def validate_swipe(payload):\n    return bool(payload)",
+            )
+        ],
         findings=[
             PRReviewFindingOutput(
                 file_path="src/main.py",
@@ -85,3 +99,5 @@ async def test_dispatch_pr_review(mock_complete):
     assert isinstance(result, PRReviewOutput)
     assert len(result.findings) == 1
     assert result.findings[0].requirement_gap is not None
+    assert result.code_suggestions[0].suggested_code.startswith("def validate_swipe")
+    assert "code_suggestions" in mock_complete.call_args.args[1]

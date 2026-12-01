@@ -100,10 +100,16 @@ async def dispatch_pr_review(
     analysis_context: str = "",
     ci_context: str = "",
     cache_scope: str | None = None,
+    project_documents: list[dict[str, str]] | None = None,
 ) -> PRReviewOutput:
     system = pr_review_prompts.PR_REVIEW_SYSTEM
     user = pr_review_prompts.build_pr_review_prompt(
-        pr_title, pr_diff, requirement_text, analysis_context, ci_context
+        pr_title,
+        pr_diff,
+        requirement_text,
+        analysis_context,
+        ci_context,
+        project_documents,
     )
     return cast(
         PRReviewOutput,

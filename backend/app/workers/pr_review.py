@@ -21,6 +21,7 @@ from app.modules.github.services.auth import (
 )
 from app.modules.github.services.checks import build_ci_context, fetch_pr_checks
 from app.modules.impact.services.auto_blast_radius import ensure_pr_blast_radius
+from app.modules.project.document_context import load_project_document_context
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
 from app.modules.review.models.rev_models import PRFileDiff, PRReview, PRReviewFinding
@@ -411,6 +412,12 @@ async def _process_pr_review(pr_review_id: str) -> None:
             req_text = ""
             analysis_context = ""
             impacted_paths: list[dict] = []
+            project_documents = await load_project_document_context(
+                session,
+                repository_id,
+                preferred_project_id=req_record.project_id if req_record else None,
+                max_chars=16_000,
+            )
 
             # 7. High-Performance Multi-File Chunking
             file_patches = _parse_diff_into_file_patches(pr_diff)
@@ -466,6 +473,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                         analysis_context,
                         ci_context,
                         cache_scope=str(repository_id),
+                        project_documents=project_documents,
                     )
 
                 tasks = [
@@ -499,6 +507,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     analysis_context,
                     ci_context,
                     cache_scope=str(repository_id),
+                    project_documents=project_documents,
                 )
                 all_findings = ai_result.findings
                 all_code_suggestions = ai_result.code_suggestions

@@ -14,7 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.request_limits import ProjectDocumentUploadLimitMiddleware
+from app.core.request_limits import (
+    MAX_PROJECT_DOCUMENT_REQUEST_BYTES,
+    ProjectDocumentUploadLimitMiddleware,
+)
 from app.db.session import get_db
 from app.mcp.auth.routes import router as mcp_oauth_router
 from app.mcp.server import create_mcp_http_app, create_mcp_server
@@ -107,7 +110,7 @@ app.add_middleware(
 )
 app.add_middleware(
     ProjectDocumentUploadLimitMiddleware,
-    max_bytes=1_048_576 + 65_536,
+    max_bytes=MAX_PROJECT_DOCUMENT_REQUEST_BYTES,
     allowed_origins=cors_origins,
 )
 
@@ -210,7 +213,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
         try:
             await db.execute(text("SELECT 1"))
             services["database"] = "healthy"
-        except Exception as e:
+        except Exception:
             services["database"] = "unhealthy"
             is_healthy = False
     else:
@@ -225,7 +228,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
             await r.ping()
             await r.aclose()
             services["redis"] = "healthy"
-        except Exception as e:
+        except Exception:
             services["redis"] = "unhealthy"
             if not getattr(settings, "celery_always_eager", False):
                 is_healthy = False

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import uuid
@@ -26,6 +27,11 @@ from app.modules.project.models import (
     ProjectRepository,
     ProjectRequirementRepository,
 )
+from app.modules.project.document_parser import (
+    DocumentParseError,
+    SUPPORTED_DOCUMENT_SUFFIXES,
+    extract_source_text,
+)
 from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement, RequirementVersion
 from app.modules.workspace.models.workspace import WorkspaceMember, WorkspaceRole
@@ -35,7 +41,7 @@ router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/projects", tags=["projects"]
 )
 MAX_SOURCE_DOCUMENT_BYTES = 1_048_576
-ALLOWED_SOURCE_SUFFIXES = {".md", ".txt"}
+MAX_SOURCE_DOCUMENTS_PER_UPLOAD = 10
 
 
 def _audit(
@@ -941,76 +947,124 @@ async def list_project_documents(
 async def upload_project_document(
     workspace_id: uuid.UUID,
     project_id: uuid.UUID,
-    file: UploadFile = File(...),
+    files: list[UploadFile] | None = File(default=None),
+    file: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     member = await _membership(db, workspace_id, current_user.id)
     _admin(member)
     await _project(db, workspace_id, project_id)
-    raw_name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
-    filename = unicodedata.normalize("NFC", raw_name).strip()
-    if (
-        not filename
-        or len(filename) > 255
-        or any(unicodedata.category(char) in {"Cc", "Cf", "Cs"} for char in filename)
-    ):
-        raise HTTPException(status_code=422, detail="Use a valid document filename")
-    suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if suffix not in ALLOWED_SOURCE_SUFFIXES:
+    upload_files = [*(files or []), *([file] if file is not None else [])]
+    if not upload_files:
         raise HTTPException(
-            status_code=415,
-            detail="Only plain text or Markdown (.txt, .md) source documents are accepted",
+            status_code=422, detail="Choose at least one source document"
         )
-    if file.content_type and file.content_type not in {
-        "text/plain",
-        "text/markdown",
-        "text/x-markdown",
-        "application/octet-stream",
-    }:
+    if len(upload_files) > MAX_SOURCE_DOCUMENTS_PER_UPLOAD:
         raise HTTPException(
-            status_code=415, detail="The uploaded document must contain plain text"
+            status_code=413,
+            detail=f"Upload at most {MAX_SOURCE_DOCUMENTS_PER_UPLOAD} documents at once",
         )
-    raw = await file.read(MAX_SOURCE_DOCUMENT_BYTES + 1)
-    if not raw or len(raw) > MAX_SOURCE_DOCUMENT_BYTES:
-        raise HTTPException(
-            status_code=413, detail="Source documents must be between 1 byte and 1 MiB"
-        )
-    try:
-        content = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(
-            status_code=415, detail="The document must be UTF-8 encoded text"
-        ) from None
-    if "\x00" in content or re.search(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]", content):
-        raise HTTPException(
-            status_code=415,
-            detail="The document contains unsupported binary characters",
-        )
-    filename_key = filename.casefold()
-    latest = await db.scalar(
-        select(func.max(ProjectDocument.version_number)).where(
-            ProjectDocument.project_id == project_id,
-            ProjectDocument.filename_key == filename_key,
-        )
-    )
-    document = ProjectDocument(
-        project_id=project_id,
-        uploaded_by=current_user.id,
-        filename=filename,
-        filename_key=filename_key,
-        version_number=(latest or 0) + 1,
-        byte_size=len(raw),
-        sha256=hashlib.sha256(raw).hexdigest(),
-        content=content,
-    )
-    db.add(document)
-    await db.flush()
-    db.add(
-        _audit(
-            current_user.id, "project.document.upload", "project_document", document.id
-        )
-    )
+
+    uploaded_documents: list[ProjectDocument] = []
+    failed: list[dict[str, str]] = []
+    next_versions: dict[str, int] = {}
+    allowed_content_types = {
+        ".md": {
+            "text/plain",
+            "text/markdown",
+            "text/x-markdown",
+            "application/octet-stream",
+        },
+        ".txt": {"text/plain", "application/octet-stream"},
+        ".pdf": {"application/pdf", "application/octet-stream"},
+        ".docx": {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/octet-stream",
+        },
+    }
+
+    for upload in upload_files:
+        raw_name = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+        filename = unicodedata.normalize("NFC", raw_name).strip()
+        try:
+            if (
+                not filename
+                or len(filename) > 255
+                or any(
+                    unicodedata.category(char) in {"Cc", "Cf", "Cs"}
+                    for char in filename
+                )
+            ):
+                raise DocumentParseError("Use a valid document filename")
+
+            suffix = (
+                "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+            )
+            if suffix not in SUPPORTED_DOCUMENT_SUFFIXES:
+                raise DocumentParseError(
+                    "Use a .md, .txt, .pdf, or .docx source document"
+                )
+            if (
+                upload.content_type
+                and upload.content_type not in allowed_content_types[suffix]
+            ):
+                raise DocumentParseError(
+                    "The uploaded file type does not match its filename"
+                )
+
+            raw = await upload.read(MAX_SOURCE_DOCUMENT_BYTES + 1)
+            if not raw or len(raw) > MAX_SOURCE_DOCUMENT_BYTES:
+                raise DocumentParseError(
+                    "Each source document must be between 1 byte and 1 MiB"
+                )
+            content = await asyncio.to_thread(extract_source_text, filename, raw)
+            filename_key = filename.casefold()
+            if filename_key not in next_versions:
+                latest = await db.scalar(
+                    select(func.max(ProjectDocument.version_number)).where(
+                        ProjectDocument.project_id == project_id,
+                        ProjectDocument.filename_key == filename_key,
+                    )
+                )
+                next_versions[filename_key] = (latest or 0) + 1
+
+            document = ProjectDocument(
+                project_id=project_id,
+                uploaded_by=current_user.id,
+                filename=filename,
+                filename_key=filename_key,
+                version_number=next_versions[filename_key],
+                byte_size=len(raw),
+                sha256=hashlib.sha256(raw).hexdigest(),
+                content=content,
+            )
+            next_versions[filename_key] += 1
+            db.add(document)
+            try:
+                await db.flush()
+            except IntegrityError:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail="Another version was uploaded at the same time; retry the upload",
+                ) from None
+            db.add(
+                _audit(
+                    current_user.id,
+                    "project.document.upload",
+                    "project_document",
+                    document.id,
+                )
+            )
+            uploaded_documents.append(document)
+        except DocumentParseError as exc:
+            failed.append(
+                {"filename": filename or "(unnamed file)", "detail": str(exc)}
+            )
+        finally:
+            await upload.close()
+
     try:
         await db.commit()
     except IntegrityError:
@@ -1019,16 +1073,22 @@ async def upload_project_document(
             status_code=409,
             detail="Another version was uploaded at the same time; retry the upload",
         ) from None
-    await db.refresh(document)
-    return {
-        "id": str(document.id),
-        "filename": document.filename,
-        "version_number": document.version_number,
-        "byte_size": document.byte_size,
-        "sha256": document.sha256,
-        "uploaded_by": document.uploaded_by,
-        "created_at": document.created_at.isoformat(),
-    }
+    uploaded = []
+    for document in uploaded_documents:
+        await db.refresh(document)
+        uploaded.append(
+            {
+                "id": str(document.id),
+                "filename": document.filename,
+                "version_number": document.version_number,
+                "byte_size": document.byte_size,
+                "sha256": document.sha256,
+                "uploaded_by": document.uploaded_by,
+                "created_at": document.created_at.isoformat(),
+            }
+        )
+    await cache.invalidate_workspace(workspace_id)
+    return {"uploaded": uploaded, "failed": failed}
 
 
 @router.get("/{project_id}/documents/{document_id}")
@@ -1065,3 +1125,37 @@ async def get_project_document(
         "uploaded_by": document.uploaded_by,
         "created_at": document.created_at.isoformat(),
     }
+
+
+@router.delete(
+    "/{project_id}/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_project_document(
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _membership(db, workspace_id, current_user.id)
+    _admin(member)
+    await _project(db, workspace_id, project_id)
+    document = await db.scalar(
+        select(ProjectDocument).where(
+            ProjectDocument.id == document_id,
+            ProjectDocument.project_id == project_id,
+        )
+    )
+    if document is None:
+        raise NotFoundError("Project document not found")
+    db.add(
+        _audit(
+            current_user.id,
+            "project.document.delete",
+            "project_document",
+            document.id,
+        )
+    )
+    await db.delete(document)
+    await db.commit()
+    await cache.invalidate_workspace(workspace_id)

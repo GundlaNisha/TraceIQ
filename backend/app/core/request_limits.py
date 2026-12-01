@@ -3,6 +3,8 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+MAX_PROJECT_DOCUMENT_REQUEST_BYTES = 10 * 1_048_576 + 65_536
+
 
 class ProjectDocumentUploadLimitMiddleware:
     """Bound multipart upload bodies before Starlette spools file parts to disk."""
@@ -85,7 +87,7 @@ class ProjectDocumentUploadLimitMiddleware:
             response_headers["Access-Control-Allow-Origin"] = origin
             response_headers["Vary"] = "Origin"
         response = JSONResponse(
-            {"detail": "Source document upload exceeds the 1 MiB limit"},
+            {"detail": "Source document upload exceeds the 10 MiB batch limit"},
             status_code=413,
             headers=response_headers,
         )

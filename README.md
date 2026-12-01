@@ -160,7 +160,7 @@ graph TD
     subgraph Data & Cache Layer ["Storage & Message Broker"]
         PG[(PostgreSQL 15+ & pgvector)]
         Redis[(Redis Message Broker)]
-        R2[(Cloudflare R2 Tarball Snapshots)]
+        ObjectStore[(Neon Object Storage Snapshots)]
     end
 
     subgraph Compute Layer ["Async Compute & Code Intelligence"]
@@ -196,7 +196,7 @@ graph TD
     %% AST & Embedding to Storage
     TS -->|AST Symbols & Dependencies| PG
     GeminiEmb -->|384d Dense Vectors| PG
-    TS -->|Repo Tarballs| R2
+    TS -->|Repo Tarballs| ObjectStore
 
     %% External Integrations
     Jira -->|Inbound HMAC Webhooks| API

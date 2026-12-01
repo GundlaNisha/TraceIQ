@@ -84,9 +84,7 @@ async def load_project_document_context(
             MAX_PROJECT_DOCUMENT_EXCERPT_CHARS,
             max(1, remaining_chars // documents_left),
         )
-        excerpt = str(content or "")[
-            :excerpt_budget
-        ]
+        excerpt = str(content or "")[:excerpt_budget]
         if not excerpt.strip():
             continue
         documents.append(

@@ -36,8 +36,6 @@ services:
         value: "true"
       - key: DATABASE_URL
         sync: false
-      - key: REDIS_URL
-        sync: false
       - key: CREDENTIAL_ENCRYPTION_KEY
         sync: false
       - key: OPENAI_API_KEY
@@ -65,6 +63,16 @@ services:
       - key: GITHUB_PRIVATE_KEY
         sync: false
       - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: NEON_STORAGE_BUCKET_NAME
+        value: "repository-snapshots"
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_REGION
         sync: false
       - key: GITHUB_WEBHOOK_SECRET
         sync: false

@@ -242,6 +242,8 @@ To deploy new code updates on your live server:
 ```bash
 cd /opt/traceiq
 git pull origin main
-docker compose build --no-cache
-docker compose up -d --remove-orphans
+docker compose --env-file frontend/.env.production build --no-cache
+docker compose --env-file frontend/.env.production up -d --remove-orphans
 ```
+
+Create `frontend/.env.production` from `frontend/.env.production.example` before building. It supplies public frontend build settings; the Docker build context excludes local environment files, and the frontend container does not receive backend secrets.

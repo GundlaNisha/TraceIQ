@@ -12,7 +12,7 @@ from celery.utils.log import get_task_logger
 from sqlalchemy import select, update
 
 from app.db.session import get_worker_session
-from app.integrations.storage.local_client import upload_tarball
+from app.integrations.storage.object_storage import upload_tarball
 from app.modules.repository.models.repo import (
     Repository,
     RepositorySnapshot,
@@ -22,6 +22,7 @@ from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 
 logger = get_task_logger(__name__)
+
 
 def _ip_is_private(ip: str) -> bool:
     """Return True if ip resolves to a blocked private/reserved range."""
@@ -45,7 +46,12 @@ def validate_url(repo_url: str) -> None:
     if len(path_parts) != 2 or not all(path_parts):
         raise ValueError("Repository URL must identify an owner and repository.")
     try:
-        addresses = {result[4][0] for result in socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)}
+        addresses = {
+            result[4][0]
+            for result in socket.getaddrinfo(
+                parsed.hostname, 443, type=socket.SOCK_STREAM
+            )
+        }
     except socket.gaierror as exc:
         raise ValueError(
             f"Unable to resolve hostname '{parsed.hostname}': {exc}"
@@ -72,12 +78,15 @@ async def _update_status(repo_id: str, status: SyncStatus):
         await session.commit()
         try:
             from app.core.cache import cache
+
             await cache.delete_pattern(f"repo:{repo_id}:detail*")
         except Exception:
             pass
 
 
-async def _create_snapshot(repo_id: str, storage_key: str, commit_sha: str) -> uuid.UUID:
+async def _create_snapshot(
+    repo_id: str, storage_key: str, commit_sha: str
+) -> uuid.UUID:
     async with get_worker_session() as session:
         snap = RepositorySnapshot(
             repository_id=uuid.UUID(repo_id),
@@ -111,6 +120,7 @@ async def _process_sync(repository_id: str):
     if not token:
         from app.modules.github.models.installation import GithubInstallation
         from app.modules.github.services.auth import get_installation_id_for_repo
+
         # Try matching repo name first
         parsed_path = urlparse(repo_url).path.strip("/").removesuffix(".git")
         inst_id = get_installation_id_for_repo(parsed_path)
@@ -123,7 +133,9 @@ async def _process_sync(repository_id: str):
         if not token and repo.user_id:
             async with get_worker_session() as user_sess:
                 u_inst = await user_sess.execute(
-                    select(GithubInstallation).where(GithubInstallation.user_id == repo.user_id)
+                    select(GithubInstallation).where(
+                        GithubInstallation.user_id == repo.user_id
+                    )
                 )
                 inst_obj = u_inst.scalar_one_or_none()
                 if inst_obj:
@@ -155,6 +167,7 @@ async def _process_sync(repository_id: str):
             snap_id = await _create_snapshot(repository_id, storage_key, commit_sha)
             # Chain repository indexing so code symbols, AST chunks, and embeddings are populated
             from app.workers.repo_index import index_repository
+
             index_repository.delay(repository_id, str(snap_id))
         finally:
             if os.path.exists(tar_path):

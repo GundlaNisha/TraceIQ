@@ -1,5 +1,14 @@
 import type { NextConfig } from "next";
 
+const internalApiUrl =
+  process.env.INTERNAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : "");
+
+if (!internalApiUrl) {
+  throw new Error("Set INTERNAL_API_URL or NEXT_PUBLIC_API_URL before building for production.");
+}
+
 const nextConfig: NextConfig = {
   output: process.env.DOCKER_BUILD === "1" ? "standalone" : undefined,
   reactStrictMode: true,
@@ -46,7 +55,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/v1/:path*",
-        destination: `${process.env.INTERNAL_API_URL || "http://127.0.0.1:8000"}/api/v1/:path*`,
+        destination: `${internalApiUrl.replace(/\/+$/, "")}/api/v1/:path*`,
       },
     ];
   },

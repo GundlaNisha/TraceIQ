@@ -43,6 +43,7 @@ from app.modules.project.routes import router as project_router
 logger = logging.getLogger(__name__)
 
 _START_TIME = time.time()
+settings.validate_api_production_config()
 mcp_server = create_mcp_server() if settings.mcp_server_enabled else None
 
 
@@ -59,12 +60,13 @@ def _run_migrations(*, required: bool = False) -> None:
 
 from app.core.cache import cache
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.database_url:
-        if mcp_server is not None:
-            # Hosted MCP serves OAuth and tool requests immediately at startup.
-            # Wait for its persistence schema before accepting those requests.
+        if mcp_server is not None or is_production:
+            # Production services must not accept traffic against an outdated schema.
+            # The migration runner uses a PostgreSQL advisory lock across replicas.
             await asyncio.to_thread(_run_migrations, required=True)
         else:
             asyncio.create_task(asyncio.to_thread(_run_migrations))
@@ -95,11 +97,17 @@ raw_allowed = (
     if settings.allowed_origins
     else []
 )
-cors_origins = list(dict.fromkeys(
-    (["http://localhost:3000", "http://127.0.0.1:3000"] if not is_production else [])
-    + ([settings.frontend_url.rstrip("/")] if settings.frontend_url else [])
-    + [origin.rstrip("/") for origin in raw_allowed]
-))
+cors_origins = list(
+    dict.fromkeys(
+        (
+            ["http://localhost:3000", "http://127.0.0.1:3000"]
+            if not is_production
+            else []
+        )
+        + ([settings.frontend_url.rstrip("/")] if settings.frontend_url else [])
+        + [origin.rstrip("/") for origin in raw_allowed]
+    )
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -121,15 +129,16 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+    )
     if is_production:
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
         )
-    if (
-        request.url.path.startswith(("/api/", "/mcp", "/oauth/", "/.well-known/"))
-        or request.url.path in {"/authorize", "/register", "/token", "/revoke"}
-    ):
+    if request.url.path.startswith(
+        ("/api/", "/mcp", "/oauth/", "/.well-known/")
+    ) or request.url.path in {"/authorize", "/register", "/token", "/revoke"}:
         response.headers.setdefault("Cache-Control", "no-store")
     return response
 
@@ -145,17 +154,20 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
     origin = request.headers.get("origin")
     headers: dict[str, str] = {}
-    if origin and (
-        origin.rstrip("/") in cors_origins
-    ):
+    if origin and (origin.rstrip("/") in cors_origins):
         headers["Access-Control-Allow-Origin"] = origin
-        headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-        headers["Access-Control-Allow-Headers"] = "Accept, Authorization, Content-Type, X-Workspace-Id"
+        headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+        )
+        headers["Access-Control-Allow-Headers"] = (
+            "Accept, Authorization, Content-Type, X-Workspace-Id"
+        )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal server error"},
         headers=headers,
     )
+
 
 # Routers
 app.include_router(auth_router)
@@ -190,6 +202,7 @@ async def mcp_protected_resource_metadata() -> dict[str, Any]:
         "bearer_methods_supported": ["header"],
     }
 
+
 if mcp_server is not None:
     app.mount("/", create_mcp_http_app(mcp_server))
 
@@ -220,7 +233,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
         services["database"] = "not_configured"
 
     # 2. Redis Connection Probe
-    if settings.redis_url:
+    if settings.use_celery and not settings.is_celery_eager and settings.redis_url:
         try:
             import redis.asyncio as aioredis
 
@@ -233,7 +246,7 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
             if not getattr(settings, "celery_always_eager", False):
                 is_healthy = False
     else:
-        services["redis"] = "not_configured"
+        services["redis"] = "not_used"
 
     uptime_seconds = int(time.time() - _START_TIME)
 
@@ -252,4 +265,3 @@ async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
 @app.api_route("/api/machines/host/sync", methods=["GET", "POST", "OPTIONS"])
 async def machines_host_sync():
     return {"status": "ok", "synced": True}
-

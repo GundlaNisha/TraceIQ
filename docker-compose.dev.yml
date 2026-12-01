@@ -7,7 +7,7 @@ services:
     ports:
       - "3000:3000"
     env_file:
-      - ./backend/.env.local
+      - ./frontend/.env.local
     environment:
       - NODE_ENV=development
     volumes:

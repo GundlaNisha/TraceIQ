@@ -1,0 +1,22 @@
+# Never send local credentials or repository history to the Docker build context.
+.env
+.env.*
+!.env.example
+!.env.development.example
+!.env.production.example
+.git/
+.vercel/
+
+# Dependencies and build output are installed/generated in the image.
+node_modules/
+.next/
+out/
+build/
+coverage/
+playwright-report/
+test-results/
+
+# Local-only files
+*.log
+*.tsbuildinfo
+.DS_Store

@@ -90,7 +90,7 @@ export default function PrivacyPage() {
             5. Third-Party Infrastructure &amp; Sub-Processors
           </h2>
           <p>
-            To deliver TraceIQ reliably, data may be processed by trusted infrastructure providers: Clerk (user authentication), PostgreSQL / Neon (relational &amp; vector storage), Redis (ephemeral OAuth state, distributed locks, and task queuing), Cloudflare R2 / snapshot storage (archived source tarballs), GitHub, Atlassian, and your configured AI inference provider.
+            To deliver TraceIQ reliably, data may be processed by trusted infrastructure providers: Clerk (user authentication), PostgreSQL / Neon (relational and vector storage), Neon Object Storage (archived source tarballs), Redis (ephemeral OAuth state, distributed locks, and task queuing when enabled), GitHub, Atlassian, and your configured AI inference provider.
           </p>
         </section>
 

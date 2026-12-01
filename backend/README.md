@@ -127,7 +127,11 @@ Point the client at `<MCP_OAUTH_ISSUER>/mcp` (`https://api.example.com/mcp`); RF
 
 ### Render hosted endpoint
 
-The Render blueprint enables hosted MCP and sets the TraceIQ Render issuer/resource URLs. On startup, the backend applies Alembic migrations before serving MCP requests; a PostgreSQL advisory lock serializes migrations if multiple instances start together. In the Render dashboard, provide PostgreSQL `DATABASE_URL`, Redis `REDIS_URL`, Clerk JWKS URL and issuer, Clerk secret and publishable keys, `CREDENTIAL_ENCRYPTION_KEY`, and `MCP_OAUTH_SIGNING_KEY`. Keep `FRONTEND_URL` pointed at the deployed TraceIQ frontend so OAuth consent opens in the correct app.
+The Render blueprint uses one free web service with in-process eager task execution. Render's free tier does not provide a free background worker or pre-deploy command, so production startup applies database migrations under a PostgreSQL advisory lock. Repository snapshots are stored in a private Neon Object Storage bucket and remain available after Render restarts.
+
+Before syncing the Blueprint, create a private `repository-snapshots` bucket in the Neon branch used by the app. Neon Object Storage must be available in the project's region. Configure `DATABASE_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, at least one AI provider key, GitHub App credentials, Clerk keys and issuer/JWKS URL, `CREDENTIAL_ENCRYPTION_KEY`, and `MCP_OAUTH_SIGNING_KEY`. Keep `FRONTEND_URL` and `ALLOWED_ORIGINS` pointed at the deployed TraceIQ frontend so browser requests and OAuth consent use the correct origin. Existing snapshots stored on another provider or local disk are not migrated automatically; re-sync repositories after configuring Neon storage.
+
+The free Render web service sleeps after inactivity and has an ephemeral filesystem. The app uses Neon Object Storage for durable repository tarballs, but in-process background tasks can be interrupted by restarts and long-running repository indexing or reviews have no queue retry guarantee. Use this plan for hobby/testing traffic; durable production workloads need an always-on service and a separate worker.
 
 Generate a Fernet-compatible encryption key and an RSA signing key locally, then store their outputs as Render secrets. Do not commit or share the private key:
 

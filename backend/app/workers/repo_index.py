@@ -8,9 +8,9 @@ import uuid
 
 from sqlalchemy import delete, or_, select, text, update
 
-from app.core.config import settings
 from app.core.redaction import is_sensitive_path, redact_sensitive_text
 from app.db.session import get_worker_session
+from app.integrations.storage.object_storage import download_tarball
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 from app.modules.indexing.models.index_models import (
@@ -119,16 +119,6 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
             logger.error(f"Snapshot {snapshot_id} not found — aborting index.")
             return
 
-        snapshot_dir = settings.snapshot_dir
-        tar_path = os.path.join(snapshot_dir, snapshot.storage_key)
-        if not os.path.exists(tar_path):
-            tar_path = os.path.join("backend", snapshot_dir, snapshot.storage_key)
-            if not os.path.exists(tar_path):
-                logger.error(
-                    f"Snapshot tarball not found at '{settings.snapshot_dir}/{snapshot.storage_key}' — aborting."
-                )
-                return
-
         # Update status to syncing
         await session.execute(
             update(Repository)
@@ -139,6 +129,22 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
 
         # 2. Extract tarball in memory/tempdir
         with tempfile.TemporaryDirectory() as tmpdir:
+            tar_path = os.path.join(tmpdir, "repository-snapshot.tar.gz")
+            try:
+                await download_tarball(snapshot.storage_key, tar_path)
+            except Exception as exc:
+                logger.error(
+                    "Could not retrieve snapshot %s (%s)",
+                    snap_uuid,
+                    type(exc).__name__,
+                )
+                await session.execute(
+                    update(Repository)
+                    .where(Repository.id == repo_uuid)
+                    .values(sync_status="failed")
+                )
+                await session.commit()
+                return
             try:
                 with tarfile.open(tar_path, "r:gz") as tar:
                     tar.extractall(path=tmpdir, filter="data")
@@ -164,7 +170,9 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                 dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
                 for file in files:
                     file_lower = file.lower()
-                    if file_lower in IGNORED_FILE_PATTERNS or file_lower.endswith((".min.js", ".min.css", ".bundle.js", ".map")):
+                    if file_lower in IGNORED_FILE_PATTERNS or file_lower.endswith(
+                        (".min.js", ".min.css", ".bundle.js", ".map")
+                    ):
                         continue
 
                     ext = os.path.splitext(file)[1].lower()
@@ -183,10 +191,17 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                             source = redact_sensitive_text(f.read())
                         discovered_files.append((rel_path, ext, source))
                         if len(discovered_files) >= MAX_INDEX_FILES:
-                            logger.warning("Index file limit reached for repository %s", repository_id)
+                            logger.warning(
+                                "Index file limit reached for repository %s",
+                                repository_id,
+                            )
                             break
                     except (OSError, PermissionError) as exc:
-                        logger.warning("Could not read repository file %s (%s)", rel_path, type(exc).__name__)
+                        logger.warning(
+                            "Could not read repository file %s (%s)",
+                            rel_path,
+                            type(exc).__name__,
+                        )
                 if len(discovered_files) >= MAX_INDEX_FILES:
                     break
 
@@ -197,9 +212,7 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
             # Reuse index rows and vectors for files whose redacted content is
             # unchanged. The first sync after this migration populates hashes.
             existing_res = await session.execute(
-                select(RepositoryFile).where(
-                    RepositoryFile.repository_id == repo_uuid
-                )
+                select(RepositoryFile).where(RepositoryFile.repository_id == repo_uuid)
             )
             existing_files = existing_res.scalars().all()
             existing_by_path = {record.file_path: record for record in existing_files}

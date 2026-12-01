@@ -16,6 +16,8 @@ import app.modules.agent.models.agent_models  # noqa: F401
 from app.core.config import settings
 from app.db.session import engine
 
+settings.validate_worker_production_config()
+
 is_eager = settings.is_celery_eager
 
 celery_app = Celery(
@@ -54,10 +56,11 @@ celery_conf = {
 # Automatically configure SSL when connecting to Upstash / Cloud Redis (rediss://)
 if not is_eager and settings.redis_url.startswith("rediss://"):
     import ssl
+
     celery_conf.update(
         {
-            "broker_use_ssl": {"ssl_cert_reqs": ssl.CERT_NONE},
-            "redis_backend_use_ssl": {"ssl_cert_reqs": ssl.CERT_NONE},
+            "broker_use_ssl": {"ssl_cert_reqs": ssl.CERT_REQUIRED},
+            "redis_backend_use_ssl": {"ssl_cert_reqs": ssl.CERT_REQUIRED},
         }
     )
 

@@ -6,10 +6,16 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL before building}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?Set NEXT_PUBLIC_APP_URL before building}
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:?Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY before building}
+        NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: ${NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION:-}
+        INTERNAL_API_URL: http://backend:8000
     image: traceiq-frontend:latest
     restart: unless-stopped
     env_file:
-      - ./backend/.env.production
+      - ./frontend/.env.production
     environment:
       - PORT=3000
       - NODE_ENV=production
@@ -40,6 +46,8 @@ services:
       - ENVIRONMENT=production
       - USE_CELERY=true
       - CELERY_ALWAYS_EAGER=false
+      - REDIS_URL=redis://redis:6379/0
+      - ALLOW_LOCAL_SNAPSHOT_STORAGE=true
     networks:
       - traceiq-network
     expose:
@@ -47,6 +55,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    volumes:
+      - snapshot_data:/app/data/snapshots
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://127.0.0.1:8000/api/v1/health/liveness || exit 1"]
       interval: 30s
@@ -63,18 +73,22 @@ services:
       dockerfile: Dockerfile
     image: traceiq-celery-worker:latest
     restart: unless-stopped
-    command: ["uv", "run", "celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    command: ["uv", "run", "celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=info", "--concurrency=1"]
     env_file:
       - ./backend/.env.production
     environment:
       - ENVIRONMENT=production
       - USE_CELERY=true
       - CELERY_ALWAYS_EAGER=false
+      - REDIS_URL=redis://redis:6379/0
+      - ALLOW_LOCAL_SNAPSHOT_STORAGE=true
     networks:
       - traceiq-network
     depends_on:
       - redis
       - backend
+    volumes:
+      - snapshot_data:/app/data/snapshots
 
   # -------------------------------------------------------------
   # Redis: Task Broker & In-Memory Cache
@@ -82,7 +96,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     networks:
@@ -134,4 +148,6 @@ networks:
 
 volumes:
   redis_data:
+    driver: local
+  snapshot_data:
     driver: local

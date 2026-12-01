@@ -1,5 +1,5 @@
 import os
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _env = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development")).lower()
@@ -25,11 +25,34 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379/0"
 
-    # Cloudflare R2
-    r2_access_key_id: str = ""
-    r2_secret_access_key: str = ""
-    r2_bucket_name: str = ""
-    r2_endpoint_url: str = ""
+    # Neon Object Storage (S3-compatible)
+    object_storage_access_key_id: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "AWS_ACCESS_KEY_ID", "NEON_STORAGE_ACCESS_KEY_ID"
+        ),
+    )
+    object_storage_secret_access_key: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "AWS_SECRET_ACCESS_KEY", "NEON_STORAGE_SECRET_ACCESS_KEY"
+        ),
+    )
+    object_storage_bucket_name: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "NEON_STORAGE_BUCKET_NAME", "OBJECT_STORAGE_BUCKET_NAME"
+        ),
+    )
+    object_storage_endpoint_url: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "AWS_ENDPOINT_URL_S3", "NEON_STORAGE_ENDPOINT_URL"
+        ),
+    )
+    object_storage_region: str = Field(
+        default="", validation_alias=AliasChoices("AWS_REGION", "NEON_STORAGE_REGION")
+    )
 
     # AI & Embeddings Multi-Provider Architecture (Gemini, OpenCode Zen, Groq)
     openai_api_key: str = ""
@@ -95,6 +118,7 @@ class Settings(BaseSettings):
 
     # Snapshot storage — path where repo tarballs are written by repo_sync
     snapshot_dir: str = "data/snapshots"
+    allow_local_snapshot_storage: bool = False
 
     # Celery & Background Task Execution Mode
     use_celery: bool = False
@@ -108,6 +132,121 @@ class Settings(BaseSettings):
         if self.celery_always_eager is not None:
             return self.celery_always_eager
         return not self.use_celery
+
+    def validate_worker_production_config(self) -> None:
+        if self.environment.lower() != "production":
+            return
+
+        required = {
+            "DATABASE_URL": self.database_url,
+            "GITHUB_APP_ID": self.github_app_id,
+            "GITHUB_PRIVATE_KEY": self.github_private_key,
+            "CREDENTIAL_ENCRYPTION_KEY": self.credential_encryption_key,
+        }
+        storage_values = (
+            self.object_storage_access_key_id,
+            self.object_storage_secret_access_key,
+            self.object_storage_bucket_name,
+            self.object_storage_endpoint_url,
+            self.object_storage_region,
+        )
+        if not self.allow_local_snapshot_storage:
+            required.update(
+                {
+                    "AWS_ACCESS_KEY_ID": self.object_storage_access_key_id,
+                    "AWS_SECRET_ACCESS_KEY": self.object_storage_secret_access_key,
+                    "NEON_STORAGE_BUCKET_NAME": self.object_storage_bucket_name,
+                    "AWS_ENDPOINT_URL_S3": self.object_storage_endpoint_url,
+                    "AWS_REGION": self.object_storage_region,
+                }
+            )
+        elif any(storage_values) and not all(storage_values):
+            required["Complete Neon Object Storage configuration"] = ""
+        if not any(
+            (
+                self.openai_api_key,
+                self.gemini_api_key,
+                self.google_api_key,
+                self.groq_api_key,
+                self.opencode_api_key,
+                self.zen_api_key,
+            )
+        ):
+            required["AI_PROVIDER_API_KEY"] = ""
+
+        missing = [name for name, value in required.items() if not value]
+        if self.use_celery and not self.is_celery_eager:
+            if not self.redis_url:
+                missing.append("REDIS_URL")
+            redis_is_private_compose_service = self.redis_url.startswith(
+                "redis://redis:6379/"
+            )
+            if (
+                not self.redis_url.startswith("rediss://")
+                and not redis_is_private_compose_service
+            ):
+                missing.append(
+                    "REDIS_URL using TLS (rediss://) or the private Compose Redis service"
+                )
+        if (
+            self.object_storage_endpoint_url
+            and not self.object_storage_endpoint_url.startswith("https://")
+        ):
+            missing.append("AWS_ENDPOINT_URL_S3 using HTTPS")
+        if missing:
+            raise RuntimeError(
+                "Production worker configuration is incomplete: " + ", ".join(missing)
+            )
+
+    def validate_api_production_config(self) -> None:
+        if self.environment.lower() != "production":
+            return
+
+        self.validate_worker_production_config()
+        required = {
+            "CLERK_SECRET_KEY": self.clerk_secret_key,
+            "CLERK_PUBLISHABLE_KEY": self.clerk_publishable_key,
+            "CLERK_JWKS_URL": self.clerk_jwks_url,
+            "CLERK_JWT_ISSUER": self.clerk_jwt_issuer,
+            "CLERK_WEBHOOK_SECRET": self.clerk_webhook_secret,
+            "GITHUB_WEBHOOK_SECRET": self.github_webhook_secret,
+            "FRONTEND_URL": self.frontend_url,
+        }
+        if not self.frontend_url.startswith("https://"):
+            required["FRONTEND_URL using HTTPS"] = ""
+        if self.clerk_jwks_url and not self.clerk_jwks_url.startswith("https://"):
+            required["CLERK_JWKS_URL using HTTPS"] = ""
+        if self.clerk_jwt_issuer and not self.clerk_jwt_issuer.startswith("https://"):
+            required["CLERK_JWT_ISSUER using HTTPS"] = ""
+        if not self.allowed_origins or any(
+            not origin.startswith("https://") for origin in self.allowed_origins
+        ):
+            required["ALLOWED_ORIGINS containing HTTPS origins"] = ""
+        if self.mcp_server_enabled:
+            required.update(
+                {
+                    "MCP_OAUTH_ISSUER": self.mcp_oauth_issuer,
+                    "MCP_OAUTH_JWKS_URL": self.mcp_oauth_jwks_url,
+                    "MCP_OAUTH_SIGNING_KEY": self.mcp_oauth_signing_key,
+                    "MCP_OAUTH_SIGNING_KEY_ID": self.mcp_oauth_signing_key_id,
+                    "MCP_RESOURCE_URL": self.mcp_resource_url,
+                }
+            )
+            if any(
+                not url.startswith("https://")
+                for url in (
+                    self.mcp_oauth_issuer,
+                    self.mcp_oauth_jwks_url,
+                    self.mcp_resource_url,
+                )
+                if url
+            ):
+                required["MCP OAuth URLs using HTTPS"] = ""
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise RuntimeError(
+                "Production API configuration is incomplete: " + ", ".join(missing)
+            )
 
     @field_validator("database_url", mode="after")
     @classmethod
@@ -128,6 +267,7 @@ class Settings(BaseSettings):
             v_stripped = v.strip()
             if v_stripped.startswith("[") and v_stripped.endswith("]"):
                 import json
+
                 try:
                     parsed = json.loads(v_stripped)
                     if isinstance(parsed, list):

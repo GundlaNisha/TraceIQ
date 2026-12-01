@@ -78,7 +78,7 @@ Azure for Students (verified Oct 2026): **$100 credit, valid 12 months, no credi
 
 Six rules that save you ~$40–60/mo versus a naive setup:
 
-1. **Redis lives on Upstash only — never create Azure Cache for Redis.** Upstash free tier (TLS `rediss://`) is wired as `REDIS_URL` from day one. TraceIQ runs correctly without touching it while Celery is off: `backend/app/workers/celery_app.py` uses `memory://` broker when eager, and `backend/app/core/config.py:87-97` forces `is_celery_eager = True` whenever `ENVIRONMENT=production`. Setting `CELERY_ALWAYS_EAGER=true` is the supported production path (it is also what `render.yaml` uses). When you enable Celery (Phase 5), the same Upstash URL becomes the live broker — no new service, no Azure bill.
+1. **Redis is optional while eager execution is configured.** The Render free deployment sets `USE_CELERY=false` and `CELERY_ALWAYS_EAGER=true`, so it does not connect to Redis. For a separate worker deployment, configure a TLS `REDIS_URL` on both API and worker and set `USE_CELERY=true` with `CELERY_ALWAYS_EAGER=false`.
 2. **Frontend goes to Static Web Apps Free, not to a container.** SWA Free = $0 with CDN + SSL. Putting Next.js in Container Apps/App Service would cost $5–15/mo for zero benefit.
 3. **Backend goes to Container Apps Consumption with minReplicas 0**, not App Service B1 (always-on, ~$13–55/mo depending on OS/region display) and not a VM (B1s VM ~$7.60/mo + disk + IP + management burden). Idle backend on ACA = $0.
 4. **Database lives on NeonDB only — never create Azure Database for PostgreSQL.** NeonDB free tier (Postgres 16, native `pgvector`, pooled SSL, autosuspend) costs $0 and connects over SSL with the same `DATABASE_URL` format the app expects (`backend/app/core/config.py:99-109` normalizes `postgres://` → `postgresql+asyncpg://` automatically). The historically biggest budget killer (Azure B1ms ≈ $15–17/mo all-in) never enters this architecture.
@@ -518,7 +518,7 @@ az containerapp update --name $APP -g $RG --set-env-vars \
 Why OFF is correct here:
 
 - `backend/app/core/config.py:87-97` — `is_celery_eager` returns `True` whenever `ENVIRONMENT=production`, **regardless** of `USE_CELERY`/`CELERY_ALWAYS_EAGER`. Production background jobs (repo sync, AST indexing, impact analysis, PR review) execute **in-process** via `backend/app/workers/runner.py`, which safely schedules on the running event loop and returns `202 Accepted` immediately.
-- `render.yaml` (the repo’s own hosted backend) ships `USE_CELERY=false` + `CELERY_ALWAYS_EAGER=true` — the maintainers’ blessed serverless setting.
+- `render.yaml` (the repo’s free hosted backend) ships `USE_CELERY=false` + `CELERY_ALWAYS_EAGER=true` so tasks run in-process without Redis.
 - Enabling real Celery adds a second container for workloads that complete in-process in seconds-to-minutes. The broker is already-paid-for ($0 Upstash), so the only extra cost is worker compute.
 
 ### When to turn it ON
@@ -529,7 +529,7 @@ Why OFF is correct here:
 
 ### How to turn it ON (Upstash-backed, ~$0–5/mo extra)
 
-> Trap: setting `USE_CELERY=true` alone does nothing in `ENVIRONMENT=production` (forced eager). The supported options are: (a) run the worker with `ENVIRONMENT=staging`, or (b) patch `is_celery_eager` to honor `CELERY_ALWAYS_EAGER=false` in production. Option (a) requires no code change and is documented here.
+> When using a separate worker, set `USE_CELERY=true`, `CELERY_ALWAYS_EAGER=false`, and provide the same TLS Redis URL to both services. Do not use the in-process eager setting for queue-backed deployments.
 
 1. **Reuse the Upstash Redis from Phase 1 (§5B) — create nothing new.** The `REDIS_URL` secret (`rediss://...`) already exists on the backend app; copy the same value to the worker. (`celery_app.py:54-62` auto-enables SSL for `rediss://`.)
 2. **Deploy worker as a second Container App (same env, no ingress, scale-to-zero on queue length):**
@@ -712,8 +712,8 @@ Verify $0 forecast in Cost Management 24h after teardown (usage attribution lags
 | `CLERK_SECRET_KEY` / `CLERK_PUBLISHABLE_KEY` / `CLERK_JWKS_URL` | yes (secrets) | from Clerk Dashboard | `config.py:62-65` |
 | `GITHUB_APP_ID` / `GITHUB_PRIVATE_KEY` / `GITHUB_WEBHOOK_SECRET` | only for auto-reviews | App settings | `config.py:68-70` |
 | `FRONTEND_URL` / `ALLOWED_ORIGINS` | yes | `https://<swa-host>` | `config.py:73-75`, parsed at `:111-127` |
-| `SNAPSHOT_DIR` | yes | `data/snapshots` (ephemeral on ACA — use R2 for persistence) | `config.py:78` |
-| `R2_*` | optional | Cloudflare R2 keys if tarball persistence needed | `config.py:29-32` |
+| `SNAPSHOT_DIR` | yes | `data/snapshots` (ephemeral on ACA — use Neon Object Storage for persistence) | `config.py` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `NEON_STORAGE_BUCKET_NAME`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` | required unless local storage is explicitly allowed | Neon Object Storage branch credentials, endpoint, region, and bucket | `config.py` |
 | `CREDENTIAL_ENCRYPTION_KEY` | optional (secret) | 32-byte Base64 key for encrypting Jira Cloud API tokens | `config.py:78` |
 | `MCP_SERVER_ENABLED` | optional | `false` (default) or `true` to enable Model Context Protocol | `config.py:81` |
 | `MCP_OAUTH_ISSUER` | optional | `https://<backend-fqdn>` | `config.py:82` |

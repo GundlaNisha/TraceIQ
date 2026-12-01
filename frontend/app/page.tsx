@@ -3,12 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroSection } from "@/components/landing/HeroSection";
-import { TechCredibilityStrip } from "@/components/landing/TechCredibilityStrip";
-import { ProblemSection } from "@/components/landing/ProblemSection";
-import { CapabilitiesSection } from "@/components/landing/CapabilitiesSection";
-import { AgentShowcaseSection } from "@/components/landing/AgentShowcaseSection";
-import { WorkflowSection } from "@/components/landing/WorkflowSection";
-import { FinalCTASection } from "@/components/landing/FinalCTASection";
+import { LandingReferenceSections } from "@/components/landing/LandingReferenceSections";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 
 const siteUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://traceiqoffi.vercel.app").replace(/\/+$/, "");
@@ -84,23 +79,8 @@ export default async function RootPage() {
         {/* 1. Hero — headline, CTA, graph visual, quick metrics */}
         <HeroSection />
 
-        {/* 2. Tech credibility — stack logos, trust signals (light separator) */}
-        <TechCredibilityStrip />
-
-        {/* 3. Problem — dark section framing the "why" (creates visual contrast) */}
-        <ProblemSection />
-
-        {/* 4. Capabilities — interactive bento grid of all 8 pillars */}
-        <CapabilitiesSection />
-
-        {/* 5. AI Agent showcase — LangGraph chatbot visual */}
-        <AgentShowcaseSection />
-
-        {/* 6. Workflow — 6-step interactive product walkthrough */}
-        <WorkflowSection />
-
-        {/* 7. CTA — dark closing section with sign-up */}
-        <FinalCTASection />
+        {/* Use the supplied HTML section layouts, restyled to match TraceIQ's current theme. */}
+        <LandingReferenceSections />
       </main>
 
       <LandingFooter />

@@ -38,7 +38,7 @@ export function WorkingDoc() {
           How TraceIQ Works
         </h1>
         <p className="mt-4 text-base sm:text-lg text-[#555E6D] leading-relaxed">
-          TraceIQ is an autonomous codebase intelligence and PR verification engine. It bridges product specifications in Jira with multi-language code graphs and pull requests in GitHub, calculating the exact 2-hop blast radius of any code change before it merges.
+          TraceIQ connects projects, shared source documents, Jira requirements, repository code graphs, and GitHub pull requests. It predicts code impact and checks pull requests against supplied requirements and general engineering risks.
         </p>
       </div>
 
@@ -91,23 +91,22 @@ export function WorkingDoc() {
               <span>Sub-30ms Instant ACK</span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              TraceIQ returns an immediate <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-[11px]">200 OK</code> acknowledgement to GitHub and Jira in under 30ms. Heavy AST parsing and LLM reviews are queued as background Celery tasks, preventing webhook timeouts.
+            TraceIQ acknowledges webhook requests and dispatches longer work through its configured job runner. The hosted Render free deployment runs jobs in the API process. Deployments with a separate worker can use Celery and Redis.
             </p>
           </div>
         </div>
 
         <DocsCodeBlock
           language="json"
-          filename="Inbound Webhook ACK Lifecycle"
-          code={`// 1. Inbound Request hits FastAPI Gateway (Port 8000)
+          filename="Inbound Webhook and Job Lifecycle"
+          code={`// 1. A GitHub webhook reaches the FastAPI gateway
 POST /api/v1/github/webhook
 Header: X-Hub-Signature-256: sha256=d57b44a...
-Header: X-Workspace-Id: ws_77a91bf...
 
-// 2. Gateway verifies HMAC signature & schedules Celery task in Redis
-{"status": "queued", "task_id": "celery-task-90214", "latency_ms": 18.4}
+// 2. The gateway verifies the signature and dispatches review work
+{"status": "ok"}
 
-// 3. Background Celery Worker picks up task with isolated DB session`}
+// 3. The configured in-process runner or Celery worker processes the job`}
         />
       </section>
 
@@ -154,14 +153,14 @@ Header: X-Workspace-Id: ws_77a91bf...
         </DocsCallout>
       </section>
 
-      {/* Stage 3: Sub-15ms Tri-Signal Hybrid Search */}
+      {/* Stage 3: Tri-Signal Hybrid Search */}
       <section className="space-y-5 pt-4">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700 font-mono font-bold text-xs">
             03
           </div>
           <h2 id="step-3-hybrid-rrf" className="text-2xl font-serif font-bold text-[#111111]">
-            3. Sub-15ms Tri-Signal Hybrid Search (RRF k=60)
+            3. Tri-Signal Hybrid Search (RRF k=60)
           </h2>
         </div>
 
@@ -170,7 +169,7 @@ Header: X-Workspace-Id: ws_77a91bf...
         </p>
 
         <p>
-          TraceIQ queries <strong>three independent signals simultaneously</strong> in a single PostgreSQL transaction and merges candidate rankings using Reciprocal Rank Fusion (RRF):
+          TraceIQ queries <strong>three independent signals</strong> and merges candidate rankings using Reciprocal Rank Fusion (RRF):
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -180,7 +179,7 @@ Header: X-Workspace-Id: ws_77a91bf...
               Signal 1: Dense Vectors
             </div>
             <p className="text-xs text-slate-600">
-              Google Gemini 2.0 generates 384-dimensional dense vectors matched via HNSW cosine indexing.
+              The configured embedding provider generates dense vectors that TraceIQ matches with pgvector cosine search.
             </p>
           </div>
 
@@ -208,7 +207,7 @@ Header: X-Workspace-Id: ws_77a91bf...
         <DocsCodeBlock
           language="sql"
           filename="Reciprocal Rank Fusion (k=60) Formula in PostgreSQL"
-          code={`-- Fusing three signals into a unified reciprocal score in < 15ms
+          code={`-- Fuse three search signals into a unified reciprocal score
 SELECT chunk_id,
        COALESCE(1.0 / (60 + vector_rank), 0.0) +
        COALESCE(1.0 / (60 + keyword_rank), 0.0) +
@@ -286,7 +285,7 @@ LIMIT 10;`}
         </div>
 
         <p>
-          Armed with the PR diff, the linked Jira requirement acceptance criteria, the 2-hop blast radius impact list, and live GitHub CI check-run statuses, the <strong>LiteLLM Review Orchestrator (powered by Google Gemini 3.5 Flash Lite)</strong> generates a deterministic, structured review.
+          The review combines the pull request diff with available Jira criteria, central project documents, impact analysis, and GitHub CI checks. The configured AI provider returns structured findings across requirement coverage, correctness, security, reliability, performance, and tests. When the evidence supports it, the review also includes concrete code suggestions.
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

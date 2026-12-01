@@ -371,7 +371,7 @@ curl -s http://localhost:8000/.well-known/jwks.json | jq .`}
                 <td className="p-3 font-mono font-bold text-[#1B2A4A]">get_workspace_job_status</td>
                 <td className="p-3"><span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-mono">read</span></td>
                 <td className="p-3 text-slate-500">Read</td>
-                <td className="p-3 text-slate-600">Poll status and progress of asynchronous background Celery jobs.</td>
+                <td className="p-3 text-slate-600">Poll status and progress for analysis, review, and repository jobs.</td>
               </tr>
             </tbody>
           </table>

@@ -18,7 +18,7 @@ export function GettingStartedDoc() {
           Getting Started with TraceIQ
         </h1>
         <p className="mt-4 text-base sm:text-lg text-[#555E6D] leading-relaxed">
-          TraceIQ is an enterprise developer platform that unifies product requirements, codebase architecture, and pull request reviews using Abstract Syntax Tree (AST) code graph traversal and sub-15ms hybrid RRF search.
+          TraceIQ connects project requirements and shared source documents to the repositories that implement them. It analyzes code dependencies, predicts impact, and reviews pull requests for requirement coverage, correctness, and security.
         </p>
       </div>
 
@@ -102,8 +102,8 @@ export function GettingStartedDoc() {
             <DocsCodeBlock
               code={`cd backend
 uv sync
-source .venv/bin/activate
-cp .env.example .env
+cp .env.development.example .env
+# Add your database, Clerk, and AI provider settings to .env
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 8000`}
               language="bash"
@@ -122,9 +122,9 @@ uv run uvicorn app.main:app --reload --port 8000`}
             </p>
             <DocsCodeBlock
               code={`cd ../frontend
-npm install -g pnpm  # or use npm
 npm install
-cp .env.example .env.local
+cp .env.development.example .env.local
+# Add your Clerk keys and local API URL to .env.local
 npm run dev`}
               language="bash"
               filename="Terminal 2 (Frontend UI)"
@@ -132,8 +132,8 @@ npm run dev`}
           </div>
         </div>
 
-        <DocsCallout type="tip" title="100% Free Embeddings with Google Gemini">
-          TraceIQ uses Google&apos;s premier <code>gemini-embedding-2</code> model for dense 384-dimensional embeddings. It incurs 0 MB server RAM overhead and is completely free via Google AI Studio. Get your API key from <a href="https://aistudio.google.com" target="_blank" rel="noreferrer" className="underline font-bold text-accent">aistudio.google.com</a>.
+        <DocsCallout type="note" title="Choose an AI provider">
+          Configure at least one supported AI provider key in <code>backend/.env</code>. The environment template lists the current provider and embedding settings. See the AI Agent guide for provider routing and failover details.
         </DocsCallout>
       </section>
 
@@ -169,8 +169,8 @@ npm run dev`}
               </tr>
               <tr className="hover:bg-slate-50/70 transition-colors">
                 <td className="px-5 py-3.5 font-bold text-[#111111]">Redis</td>
-                <td className="px-5 py-3.5 text-accent font-bold">6.0+ (Optional)</td>
-                <td className="px-5 py-3.5 font-sans text-[#555E6D]">Optional if CELERY_ALWAYS_EAGER=true in local dev</td>
+                <td className="px-5 py-3.5 text-accent font-bold">6.0+ (For Celery)</td>
+                <td className="px-5 py-3.5 font-sans text-[#555E6D]">Not needed when USE_CELERY=false</td>
               </tr>
             </tbody>
           </table>
@@ -183,38 +183,17 @@ npm run dev`}
           Environment Configuration Reference
         </h2>
         <p className="text-sm text-[#555E6D]">
-          Configure the following keys in <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs">backend/.env</code> and <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs">frontend/.env.local</code>:
+          Copy <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs">backend/.env.development.example</code> to <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs">backend/.env</code>, and copy <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs">frontend/.env.development.example</code> to <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs">frontend/.env.local</code>. Set the database URL, Clerk keys, and at least one AI provider key. GitHub, Jira, and object storage credentials are needed only when you use those integrations.
         </p>
 
         <div className="space-y-4">
           <DocsCodeBlock
-            code={`# PostgreSQL with pgvector extension
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/traceiq
-
-# Redis & Background Tasks
-REDIS_URL=redis://localhost:6379/0
-CELERY_ALWAYS_EAGER=true  # Set true for in-process local dev without running celery worker
-
-# Multi-Provider AI & Embeddings
-GEMINI_API_KEY=AIzaSy...          # Free https://aistudio.google.com/
-GROQ_API_KEY=gsk_...              # Optional round-robin failover
-OPENCODE_API_KEY=...              # Optional failover + embedding fallback
-EMBEDDING_MODEL=gemini/gemini-embedding-2
-EMBEDDING_DIMENSIONS=384
-LLM_MODEL=gemini/gemini-3.6-flash
-
-# Clerk Authentication
+            code={`# Backend settings live in backend/.env.
+# Use backend/.env.development.example as the complete reference.
+DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/traceiq
 CLERK_SECRET_KEY=sk_test_...
 CLERK_PUBLISHABLE_KEY=pk_test_...
-CLERK_WEBHOOK_SECRET=whsec_...
-
-# Jira OAuth 2.0 (3LO) & Security
-JIRA_OAUTH_CLIENT_ID=...
-JIRA_OAUTH_CLIENT_SECRET=...
-JIRA_OAUTH_REDIRECT_URI=http://localhost:8000/api/v1/jira/oauth/callback
-CREDENTIAL_ENCRYPTION_KEY=...     # Fernet 32-byte urlsafe key (required in production)
-PUBLIC_BACKEND_URL=               # Set https://... (or ngrok URL) for Jira auto-webhooks
-JIRA_WEBHOOK_SECRET=your-secure-shared-secret`}
+GEMINI_API_KEY=...`}
             language="bash"
             filename="backend/.env"
           />
@@ -222,7 +201,9 @@ JIRA_WEBHOOK_SECRET=your-secure-shared-secret`}
           <DocsCodeBlock
             code={`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
 CLERK_SECRET_KEY=sk_test_...
-NEXT_PUBLIC_API_URL=http://localhost:8000`}
+NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
+NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up`}
             language="bash"
             filename="frontend/.env.local"
           />

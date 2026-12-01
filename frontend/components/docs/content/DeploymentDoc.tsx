@@ -2,8 +2,6 @@
 
 import React from "react";
 import { DocsCodeBlock } from "../DocsCodeBlock";
-import { DocsCallout } from "../DocsCallout";
-import { Server, Database, Shield, Lock, Cpu } from "lucide-react";
 
 export function DeploymentDoc() {
   return (
@@ -18,7 +16,7 @@ export function DeploymentDoc() {
           Deployment &amp; Production Operations
         </h1>
         <p className="mt-3 text-base text-[#6B7280] leading-relaxed">
-          Best practices for containerizing, provisioning databases, scaling Celery background workers, and securing production TraceIQ deployments.
+          Configure the API, database, background jobs, and private repository snapshot storage for local or hosted deployments.
         </p>
       </div>
 
@@ -52,10 +50,10 @@ docker run -p 8000:8000 \\
       {/* Database Setup */}
       <section className="space-y-4 pt-4">
         <h2 id="database-provisioning" className="text-xl sm:text-2xl font-serif font-bold text-[#111111]">
-          Database Provisioning (Neon / Supabase PostgreSQL)
+          Database Provisioning
         </h2>
         <p>
-          TraceIQ requires PostgreSQL 15+ with the <code className="font-mono bg-slate-100 px-1">pgvector</code> extension. Run this SQL query once on your database before running Alembic migrations:
+          TraceIQ requires PostgreSQL 15 or later with the <code className="font-mono bg-slate-100 px-1">pgvector</code> extension. Neon is used by the hosted deployment. Run this SQL query once on a new database before applying Alembic migrations:
         </p>
 
         <DocsCodeBlock
@@ -69,22 +67,28 @@ docker run -p 8000:8000 \\
         </p>
       </section>
 
-      {/* Celery Scaling */}
+      {/* Background Job Runtime & Object Storage */}
       <section className="space-y-4 pt-4">
-        <h2 id="celery-scaling" className="text-xl sm:text-2xl font-serif font-bold text-[#111111]">
-          Celery Worker Scaling &amp; Concurrency
+        <h2 id="background-jobs-and-storage" className="text-xl sm:text-2xl font-serif font-bold text-[#111111]">
+          Background Jobs &amp; Repository Snapshot Storage
         </h2>
         <p>
-          In high-volume production environments, run dedicated Celery worker containers connected to a managed Redis instance:
+          The Render free deployment runs background jobs in the API process because it does not use a separate worker service. Set <code className="font-mono bg-slate-100 px-1">USE_CELERY=false</code> and <code className="font-mono bg-slate-100 px-1">CELERY_ALWAYS_EAGER=true</code> for this mode. In-process jobs can be interrupted when the service restarts. For a deployment with a separate worker, configure Celery and a TLS Redis endpoint.
         </p>
-
         <DocsCodeBlock
-          code={`# Set CELERY_ALWAYS_EAGER=false in backend/.env
-# Launch Celery worker with 4 concurrent worker processes:
-uv run celery -A app.workers.celery_app worker --loglevel=info -c 4 -Q default,indexing,reviews`}
+          code={`# Neon Object Storage uses the S3-compatible API.
+# Keep the bucket private and use branch-scoped credentials.
+AWS_ACCESS_KEY_ID=your_neon_storage_access_key
+AWS_SECRET_ACCESS_KEY=your_neon_storage_secret_key
+NEON_STORAGE_BUCKET_NAME=repository-snapshots
+AWS_ENDPOINT_URL_S3=https://your-branch.storage.example
+AWS_REGION=your-storage-region`}
           language="bash"
-          filename="Production Celery Worker"
+          filename="Backend object storage settings"
         />
+        <p className="text-xs text-[#6B7280]">
+          The bucket stores repository snapshots. Project document text and metadata are currently stored in PostgreSQL. Local development can use the configured snapshot directory when Neon Object Storage is not set.
+        </p>
       </section>
 
       {/* Security Best Practices */}
@@ -97,6 +101,8 @@ uv run celery -A app.workers.celery_app worker --loglevel=info -c 4 -Q default,i
           <li>• <strong>Encrypted Credentials:</strong> Jira API tokens and GitHub App private keys are stored securely and masked in all API responses.</li>
           <li>• <strong>Webhook Verification:</strong> Clerk webhooks verify Svix signatures (<code className="font-mono">CLERK_WEBHOOK_SECRET</code>) and GitHub webhooks verify HMAC-SHA256 signatures (<code className="font-mono">GITHUB_WEBHOOK_SECRET</code>).</li>
           <li>• <strong>CORS Isolation:</strong> Ensure <code className="font-mono">ALLOWED_ORIGINS</code> only includes trusted production domains.</li>
+          <li>• <strong>Private Object Storage:</strong> Keep the Neon bucket private and use backend credentials. The application accesses repository snapshots through the S3-compatible API.</li>
+          <li>• <strong>Untrusted Project Documents:</strong> Uploaded documents provide reference context to analysis and review. They do not grant permissions or become executable instructions.</li>
         </ul>
       </section>
 

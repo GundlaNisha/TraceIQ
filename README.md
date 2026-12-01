@@ -5,7 +5,7 @@
 <h1 align="center">TraceIQ</h1>
 
 <p align="center">
-  <strong>Autonomous Code Impact Blast Radius Analysis, LangGraph AI Coding Agent, Zero-Click Jira OAuth 2.0 (3LO) Sync, and Automated Pull Request Review Intelligence.</strong>
+  <strong>Multi-repository project intelligence, shared product requirements, code impact analysis, a governed AI agent, and production-focused pull request reviews.</strong>
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 </p>
 
 > 📚 **Technical Guides & Architecture Blueprints**:
-> - [**How It Works & Presentation Defense Guide (`HOW_IT_WORKS.md`)**](HOW_IT_WORKS.md) — Technical explainer, 7-step code change lifecycle, 19 presentation terms (*sub-15ms*, *2-hop blast radius*, *RRF $k=60$*, *atomic `GETDEL`*), and 7 reviewer defense Q&As.
+> - [**How It Works & Presentation Defense Guide (`HOW_IT_WORKS.md`)**](HOW_IT_WORKS.md) — Technical explainer, 7-step code change lifecycle, 19 presentation terms (*hybrid search*, *2-hop blast radius*, *RRF $k=60$*, *atomic `GETDEL`*), and 7 reviewer defense Q&As.
 > - [**AI Agent Context Blueprint (`CONTEXT.md`)**](CONTEXT.md) — Comprehensive technical mental model, architecture, database schemas, pipelines, MCP governance, and golden rules for AI coding agents.
 > - [**MCP Server Handoff & Logs (`AGENT_HANDOFF.md`)**](AGENT_HANDOFF.md) — Model Context Protocol implementation details, RFC standards, and 15/15 live test verification logs.
 
@@ -26,26 +26,26 @@
 
 ## ⚡ Executive Summary
 
-Engineering teams frequently suffer from **"Merge Anxiety"**—the justified fear that altering a shared utility, database model, or API contract will trigger silent, breaking downstream regressions in distant modules. Product requirements written in Jira frequently drift out of sync with actual code implementations, and manual code reviews fail to detect missing acceptance criteria across complex architectures.
+Engineering teams frequently suffer from **"Merge Anxiety"**—the justified fear that altering a shared utility, database model, or API contract will trigger silent, breaking downstream regressions in distant modules. Product requirements written in Jira or project documents can drift from code, while manual reviews miss security, reliability, and acceptance-criteria gaps across repositories.
 
-**TraceIQ** solves this problem by establishing an autonomous, closed-loop intelligence pipeline connecting **Product Requirements &rarr; AST Code Dependency Graphs &rarr; LangGraph AI Coding Agent &rarr; Pull Request Diffs &amp; CI Checks &rarr; Jira OAuth 2.0 Workflow States**.
+**TraceIQ** connects **Jira requirements and shared project documents &rarr; repositories linked to a project &rarr; AST code dependency graphs &rarr; impact analysis and pull request reviews &rarr; GitHub CI and Jira workflow state**. Team members can use the AI agent in autonomous or permission-required mode.
 
-TraceIQ ingests your Git repositories, generates Abstract Syntax Tree (AST) code graphs across multiple languages, calculates hybrid vector/symbol relevance via **Reciprocal Rank Fusion ($k=60$)**, traverses 2-hop caller chains in **under 15 milliseconds**, lets engineers converse with their codebase through a stateful `@mention`-aware **LangGraph AI Agent**, and automatically reviews pull requests against specs and live GitHub CI check runs.
+TraceIQ connects multiple GitHub repositories to a project, indexes their code, and lets teams maintain shared project documents as source material across the linked repositories. It generates Abstract Syntax Tree (AST) code graphs, searches with **Reciprocal Rank Fusion ($k=60$)**, analyzes caller chains, and reviews pull requests against supplied Jira criteria, central project documents, and general correctness and security concerns. Reviews can include concrete code suggestions. A stateful `@mention`-aware **LangGraph AI Agent** can run tasks directly or pause for approval, depending on the selected execution mode.
 
 ---
 
-## 📊 Engineering Impact & Benchmark Metrics
+## 📊 Engineering Capabilities
 
-| Metric | Measured Benchmark | Engineering Implementation |
+| Capability | Approach | Implementation |
 | :--- | :--- | :--- |
-| **Hybrid Search Latency** | **`< 15ms`** | Reciprocal Rank Fusion ($k=60$) merging dense cosine vectors, full-text `tsvector`, and AST symbol lookup |
-| **AST Parse Throughput** | **`100,000+` nodes/min** | Multi-language Tree-sitter grammars (Python, TypeScript, Go, Rust, Java, C/C++) with hierarchical context breadcrumb injection |
-| **Transitive Blast Radius** | **`2-Hop` Graph Traversal** | Seed candidate expansion to 1-hop direct callers and 2-hop transitive services over PostgreSQL recursive graph tables |
-| **Server Embedding Overhead** | **`0 MB` Server RAM** | Google Gemini `gemini-embedding-2` dense 384-dimensional vector embeddings with automated local fallback |
-| **API Gateway Concurrency** | **`1,200+` req/sec** | Fully asynchronous FastAPI gateway with Pydantic v2 schemas and connection-pooled SQLAlchemy asyncpg/psycopg engines |
-| **Client Render Speed** | **`< 24ms` First Paint** | Next.js 16 App Router with React 19 Server Components and TanStack Query v5 optimistic hydration |
-| **Requirement Traceability** | **`94%+` Verified Coverage** | Real-time cross-referencing between Jira acceptance criteria, expected blast radius, and GitHub PR diffs |
-| **Requirement Sync Latency** | **`0 ms` Webhook / Batch Sync** | Inbound HMAC-SHA256 verified Jira webhooks auto-resync issue mutations into versioned `RequirementVersion` snapshots (`v1 -> v2`), with tab-return batch sync fallback on localhost |
+| **Hybrid Search** | **Vector + text + symbols** | Reciprocal Rank Fusion ($k=60$) combines dense vectors, full-text `tsvector`, and AST symbol lookup |
+| **AST Indexing** | **Incremental** | Tree-sitter parses supported languages into code units, symbols, and dependency edges; unchanged files can be skipped by content hash |
+| **Transitive Impact** | **2-Hop Graph Traversal** | Expands relevant code candidates to direct and second-degree callers over PostgreSQL dependency data |
+| **Embeddings** | **Configured provider** | Dense vectors support semantic retrieval through pgvector; provider and dimensions are configured in the backend |
+| **API Gateway** | **Async FastAPI** | Pydantic v2 schemas and connection-pooled SQLAlchemy sessions handle API requests |
+| **Web Client** | **Next.js App Router** | React Server and Client Components, TanStack Query, and workspace-scoped client state |
+| **Requirement Traceability** | **Per mapped repository** | Tracks each requirement/repository pair against impact analysis and the latest linked PR review iteration |
+| **Requirement Sync** | **Webhook and on-demand sync** | Inbound HMAC-SHA256 verified Jira webhooks update versioned `RequirementVersion` snapshots (`v1 -> v2`), with manual sync available when needed |
 
 ---
 
@@ -64,7 +64,7 @@ TraceIQ ingests your Git repositories, generates Abstract Syntax Tree (AST) code
   ```
 - **Directed Code Graphs (`code_dependencies`)**: Persists directed edges across files, mapping upstream callers, downstream imports, and cross-package references into relational tables for instant traversal.
 
-### 2. Sub-15ms Hybrid Code Search (Reciprocal Rank Fusion)
+### 2. Hybrid Code Search (Reciprocal Rank Fusion)
 Pure vector similarity fails on exact variable names and schema IDs, while lexical keyword search misses conceptual synonyms. TraceIQ evaluates three independent search signals and merges them using **Reciprocal Rank Fusion (RRF)**:
 $$RRF(d) = \sum_{m \in M} \frac{1}{k + r_m(d)} \quad (k = 60)$$
 1. **Dense Vector Cosine Distance**: `pgvector` HNSW index with Google Gemini 384-dimensional embeddings.
@@ -90,7 +90,9 @@ $$RRF(d) = \sum_{m \in M} \frac{1}{k + r_m(d)} \quad (k = 60)$$
 - **GitHub App Webhook Ingestion**: Automatically triggered when PRs are opened or new commits are pushed (`pull_request.opened`, `pull_request.synchronize`).
 - **Attached Requirement Traceability**: Surfaces `requirement_title`, `requirement_jira_issue_key`, `requirement_jira_status`, and `requirement_version_number` across `/pr-reviews`, `/pr-reviews/[id]`, and `/pull-requests`, with automatic Jira key matching in the **Review PR** modal.
 - **Per-File AST Patch Chunking**: Deconstructs raw unified diffs into syntax-aware per-file modifications and displays them in an interactive side-by-side diff viewer.
-- **Requirement Gap & Regression Detection**: Compares code modifications against the linked requirement's acceptance criteria, flagging missing unit tests, omitted error handling, and security oversights.
+- **Requirement and General Engineering Review**: When Jira criteria or central project documents are available, checks those sources in addition to correctness, security, reliability, performance, and test coverage. Without requirement context, it still performs a general code review and does not invent requirement gaps.
+- **Grounded Code Suggestions**: Provides small, concrete code snippets tied to files in the pull request diff when the supplied evidence supports a useful improvement.
+- **Impact Context**: Uses project documents and linked requirements during impact analysis and PR review, scoped to the project's linked repositories.
 - **Automated GitHub PR Timeline Comments**: Publishes structured review summaries with severity badges directly to the GitHub PR conversation timeline.
 - **On-Demand Reruns**: Re-evaluate PRs with updated criteria or custom prompts in place.
 
@@ -100,12 +102,18 @@ $$RRF(d) = \sum_{m \in M} \frac{1}{k + r_m(d)} \quad (k = 60)$$
 - **Tokenized Invite Links**: 1-click team member onboarding via cryptographically secure expiring URLs (`/join/[token]`).
 - **Repository Mobility**: Seamlessly transfer repositories and their pre-computed AST indexes between personal and team workspaces.
 
-### 7. Interactive Requirement Management & Inspector Drawer
+### 7. Multi-Repository Projects & Central Documents
+- **Project Repository Groups**: Link multiple repositories from a workspace to one project and manage the group from **Projects**.
+- **Shared Source Documents**: Upload up to 10 project documents per request in Markdown, text, PDF, or DOCX format. Each file is limited to 1 MiB. The current document version is shared as context across the project's linked repositories for impact analysis and PR reviews.
+- **Versioning and Review**: Documents are parsed into text, versioned, previewable, and removable by workspace members with the required project permissions. TraceIQ does not convert a document into a requirement automatically; add Jira or canonical requirements separately.
+- **Storage**: Project document text and metadata are stored in PostgreSQL. Repository snapshots use private, S3-compatible Neon Object Storage when configured.
+
+### 8. Interactive Requirement Management
 - **Instant Search & Multi-Filter**: Filter specifications in real time by title, Jira ticket key (e.g., `SAM1-4`), or repository.
 - **Zero-Hover Action Toolbar**: Instant access to **Analyze Blast Radius**, **Sync Jira**, **Transition Status**, **Post Comment**, and **Edit**.
 - **Slide-in Inspector Drawer**: Side drawer featuring clean document reading, 1-click Markdown copying, and an interactive **Version History Timeline**.
 
-### 8. Live GitHub CI Checks & Blast-Radius Correlation Engine (Commit `07666b3`)
+### 9. Live GitHub CI Checks & Blast-Radius Correlation Engine (Commit `07666b3`)
 - **Live Status Badges (`GET /api/v1/github/pull-requests/checks`)**: Real-time CI check runs tracking directly in pull request lists and detail views with passing/failing/pending status pills, check durations, and deep links to GitHub Actions logs.
 - **Automated Failure Correlation (`GET /api/v1/github/pull-requests/ci-correlation`)**: Cross-references failing CI checks with the files flagged in the PR review's 2-hop blast-radius impact analysis. Returns deterministic verdicts:
   - `clean`: All CI checks passing (green).
@@ -113,23 +121,26 @@ $$RRF(d) = \sum_{m \in M} \frac{1}{k + r_m(d)} \quad (k = 60)$$
   - `unrelated`: CI failures are outside the predicted impact radius (e.g. global lint error, flaky infra, unrelated test).
 - **CI-Aware AI Code Reviews**: The automated PR review engine ingests `<ci_status>` in real time. When CI is failing, TraceIQ automatically refuses to present the PR as safe to merge and elevates severity for findings in files touched by failing checks that overlap the blast radius.
 
-### 9. Repository Actions Health & CI Reliability Analytics (Commit `98bed56`)
+### 10. Repository Actions Health & CI Reliability Analytics (Commit `98bed56`)
 - **Interactive Actions Dashboard (`GET /api/v1/github/pull-requests/actions`)**: Dedicated Actions tab in repository details tracking workflow runs, overall success rate, and average run durations.
 - **Flaky Workflow Detection**: Identifies "recovery episodes" (a failed run followed by a successful run of the same workflow) to isolate and rank flaky workflows.
 - **Mean Time to Resolution (MTTR)**: Measures average duration from initial failure to recovery across closed episodes.
 - **Consecutive Streak Tracking**: Computes passing and failing run streaks per workflow with trailing 10-run success rates.
 
-### 10. Autonomous LangGraph AI Coding Agent (Chatbot)
+### 11. LangGraph AI Coding Agent
 - **Stateful Multi-Agent Orchestration**: LangGraph workflow (`app/modules/agent/graphs/workflow.py`) routing across `supervisor`, `conversational_chat`, `code_explorer`, `verify_implementation`, `pre_review`, and `pr_drafter`.
 - **Workspace Context & `@Mention` Binding**: Preserves your Personal or Team Workspace selection, provides top-bar **Repo**, **Story**, and **PR** quick-tag selectors, and opens `AgentMentionMenu` on `@` backed by live GitHub Pull Requests (`GET /api/v1/github/pull-requests`) and TraceIQ PR reviews; auto-indexes bound repositories lacking AST indexes.
-- **Human-in-the-Loop (HITL) Approval Gates**: Pauses cleanly before starting-point audits or PR draft generation until an engineer approves or rejects via `AgentActionApproval` and `Command(resume=...)`.
+- **Execution Modes**: Permission-required mode asks for approval before agent tasks run. Autonomous mode runs the requested task directly. Both modes use the same workspace authorization and tool safety checks.
+- **Human-in-the-Loop (HITL) Approval Gates**: Permission-required actions pause and show an approval prompt before execution. The user can approve or reject the task.
 - **Real-Time SSE Streaming & Dynamic Titling**: Streams tokens, structured GFM tables, syntax-highlighted code blocks, and tool execution logs over Server-Sent Events (`/api/v1/agent/sessions/{id}/stream`) with automated session titles (`title_generator.py`) and inline renaming.
 
-### 11. Multi-Provider AI Router & Health Telemetry
+### 12. Multi-Provider AI Router & Health Telemetry
 - **Round-Robin Load Balancing & Instant Failover**: `MultiProviderRouter` (`app/ai/providers/multi_provider.py`) balances requests across **Google Gemini**, **Groq**, and **OpenCode Zen** with automatic cooldown recovery on 429/transient errors.
 - **Embedding Fallback & Observability**: Combines Google Gemini `gemini-embedding-2` 384-dimensional embeddings with OpenCode embedding fallback and exposes real-time provider telemetry at `GET /api/v1/health/ai`.
+- **Reduced Repeat Work**: Repository indexing uses file-content hashes to skip unchanged files, and AI review dispatch reuses available impact context and limits repeated work where possible.
 
-### 12. Multi-Tenant Redis Caching & Public Compliance Pages
+### 13. Traceability Matrix, Caching & Public Pages
+- **Requirement-to-Repository Matrix**: Tracks each requirement for each mapped repository, showing the latest impact analysis, latest review iteration per pull request, run status, and reviewed coverage. Failed and in-progress runs are distinct from completed reviews.
 - **Distributed Pattern Cache (`app/core/cache.py`)**: Caches workspace dashboards, repositories, traceability matrices, Jira configs, and invites with scoped pattern invalidation (`invalidate_workspace`, `invalidate_user`) paired with frontend TanStack Query persistence.
 - **Public Portal & Atlassian Compliance Routes**: Includes `/docs`, `/contact` (customer support), `/privacy` (Clerk, Atlassian OAuth 3LO & encryption disclosures), `/terms`, `sitemap.xml`, and `robots.txt`.
 
@@ -160,11 +171,13 @@ graph TD
     subgraph Data & Cache Layer ["Storage & Message Broker"]
         PG[(PostgreSQL 15+ & pgvector)]
         Redis[(Redis Message Broker)]
-        ObjectStore[(Neon Object Storage Snapshots)]
+        ObjectStore[(Private Neon Object Storage for Repository Snapshots)]
+        ProjectDocs[(Project Document Text & Metadata)]
+        PG --> ProjectDocs
     end
 
     subgraph Compute Layer ["Async Compute & Code Intelligence"]
-        Celery[Celery Distributed Workers]
+        Jobs[In-Process Jobs on Render Free / Optional Celery]
         LG[LangGraph AI Coding Agent]
         TS[Tree-sitter AST Multi-Language Parser]
         GeminiEmb[Google Gemini Embedding 2 + OpenCode]
@@ -181,22 +194,22 @@ graph TD
 
     %% Gateway to Storage & Agent
     API -->|SQLAlchemy AsyncSession| PG
-    API -->|Enqueue Task / Cache / Locks| Redis
+    API -->|Cache / Locks / Optional Queue| Redis
     API -->|SSE Stream / HITL Checkpoints| LG
     LG --> LLM
 
     %% Worker Execution Modes
     Runner -.->|Production: Safe In-Process Execution| TS
-    API -->|Dev: Distributed Celery Queue| Redis
-    Redis --> Celery
-    Celery --> TS
-    Celery --> GeminiEmb
-    Celery --> LLM
+    API --> Jobs
+    Redis -.->|Optional Celery Queue| Jobs
+    Jobs --> TS
+    Jobs --> GeminiEmb
+    Jobs --> LLM
 
     %% AST & Embedding to Storage
     TS -->|AST Symbols & Dependencies| PG
     GeminiEmb -->|384d Dense Vectors| PG
-    TS -->|Repo Tarballs| ObjectStore
+    TS -->|Repository Snapshots| ObjectStore
 
     %% External Integrations
     Jira -->|Inbound HMAC Webhooks| API
@@ -234,9 +247,9 @@ graph TD
   - Injected dynamic `<ci_status>` into PR review system prompts: when failing checks are in-scope, the AI automatically escalates finding severities and refuses to emit a passing verdict.
   - Developed `analyze_reliability` for repository Actions health: detects "recovery episodes" to flag flaky workflows, tracks MTTR, and computes consecutive passing/failing run streaks.
 
-### 5. High-Efficiency LLM Defaulting to Google Gemini 3.5 Flash Lite (Commit `964bddf`)
-* **Problem**: Large diffs across multi-file pull requests require substantial token context and fast evaluation to maintain developer flow without incurring high latency or API costs.
-* **Solution**: Shifted the primary default LLM to Google Gemini `gemini-3.5-flash-lite` with LiteLLM adapter. This delivers sub-second structured schema responses via `instructor` validation with high reasoning fidelity for multi-file AST diff chunk evaluations, while supporting `gemini-3.6-flash` and OpenAI-compatible providers on demand.
+### 5. Multi-Provider AI Routing and Reduced Repeat Work
+* **Provider selection**: The model and provider are configured through backend environment settings. The router supports configured Gemini, Groq, and OpenAI-compatible endpoints with cooldown and fallback handling.
+* **Avoiding duplicate work**: Repository indexing skips unchanged files by content hash. Identical structured AI requests can reuse a short-lived workspace-scoped result cache, and review processing reuses available impact context when possible.
 
 ### 6. Governed Autonomous Agent Integration via Custom Model Context Protocol (MCP) Server
 * **Problem**: Connecting third-party AI coding agents (Antigravity, Cursor, Claude Desktop, Claude Code) directly to repository and AST intelligence creates significant security risks: accidental requirement deletion, untracked GitHub/Jira comments, cross-tenant data leaks, and token hijacking.
@@ -264,7 +277,7 @@ graph TD
 | **ORM & Migrations** | **SQLAlchemy + Alembic** | `2.0+` | Async engine, connection pooling, schema migrations |
 | **Code Parsing** | **Tree-sitter** | `0.23+` | Multi-language AST parsing and symbol extraction |
 | **Embeddings** | **Google Gemini Embedding 2** | `384d` | Fast semantic vector embeddings with zero RAM overhead |
-| **LLM Orchestration** | **LiteLLM + Instructor** | `1.50+` | Gemini 3.5 Flash Lite default, structured Pydantic dispatching |
+| **LLM Orchestration** | **LiteLLM + Instructor** | `1.50+` | Configured provider and model, structured Pydantic dispatching |
 | **CI & Webhooks** | **GitHub Checks & Actions API** | `REST v3` | Live CI check runs, Actions health dashboard, blast-radius correlation |
 | **Task Queue** | **Celery + Redis / In-Process** | `5.4+` | Event-loop safe background worker execution and caching |
 | **Authentication** | **Clerk** | `v7.7` | Multi-tenant auth, user profile sync, and JWT verification |
@@ -300,7 +313,7 @@ TraceIQ/
 │   │   │   ├── pr/                  # PR draft generation and patch schemas
 │   │   │   ├── repository/          # Repository CRUD, settings, and tarball sync
 │   │   │   ├── requirement/         # Requirements versioning and inspector schemas
-│   │   │   ├── retrieval/           # Sub-15ms hybrid RRF search (pgvector + Text + Symbols)
+│   │   │   ├── retrieval/           # Hybrid RRF search (pgvector + Text + Symbols)
 │   │   │   ├── review/              # PR review models, reruns, and findings
 │   │   │   ├── traceability/        # Continuous traceability matrix aggregation
 │   │   │   └── workspace/           # Multi-tenant workspaces, invites, and RBAC
@@ -355,7 +368,7 @@ TraceIQ/
 - **Node.js**: `v20+` (`v22 LTS` recommended for Next.js 16 & Vitest 4) and `npm`
 - **Python**: `3.11+` and **uv** package manager (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - **PostgreSQL**: `15+` with the `pgvector` extension enabled
-- **Redis**: `v6.0+` (optional if running in default eager mode)
+- **Redis**: `v6.0+` when you enable Celery tasks. Set `USE_CELERY=false` to run tasks in-process during local development.
 
 ---
 
@@ -374,51 +387,7 @@ TraceIQ/
    ```
 
 3. **Configure Environment Variables**:
-   Create a `.env` file in the `backend/` directory:
-   ```env
-   # Database & Storage
-   DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/traceiq
-   REDIS_URL=redis://localhost:6379/0
-   SNAPSHOT_DIR=data/snapshots
-
-   # Execution Mode
-   # In development: set to true to run tasks in-process without needing a separate Celery worker
-   CELERY_ALWAYS_EAGER=true
-   ENVIRONMENT=development
-
-   # AI & Multi-Provider Failover (Google Gemini + Groq + OpenCode Zen)
-   GEMINI_API_KEY=your-gemini-api-key
-   GROQ_API_KEY=
-   OPENCODE_API_KEY=
-   LLM_MODEL=gemini/gemini-3.6-flash
-   EMBEDDING_MODEL=gemini/gemini-embedding-2
-   EMBEDDING_DIMENSIONS=384
-
-   # Jira OAuth 2.0 (3LO) & Security
-   JIRA_OAUTH_CLIENT_ID=
-   JIRA_OAUTH_CLIENT_SECRET=
-   JIRA_OAUTH_REDIRECT_URI=http://localhost:8000/api/v1/jira/oauth/callback
-   CREDENTIAL_ENCRYPTION_KEY=       # Fernet 32-byte urlsafe key (required in production)
-   PUBLIC_BACKEND_URL=              # Set public HTTPS URL (e.g. ngrok) for auto-webhooks
-
-   # Optional Custom OpenAI / LiteLLM Provider
-   OPENAI_API_KEY=
-   LLM_BASE_URL=
-
-   # Authentication (Clerk)
-   CLERK_SECRET_KEY=sk_test_...
-   CLERK_PUBLISHABLE_KEY=pk_test_...
-   CLERK_JWKS_URL=https://<your-tenant>.clerk.accounts.dev/.well-known/jwks.json
-
-   # GitHub App (For PR Webhooks & Automated Reviews)
-   GITHUB_APP_ID=...
-   GITHUB_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
-   GITHUB_WEBHOOK_SECRET=...
-
-   # CORS & Network
-   FRONTEND_URL=http://localhost:3000
-   ALLOWED_ORIGINS=["http://localhost:3000"]
-   ```
+   Copy `backend/.env.development.example` to `backend/.env`. Set your database URL, Clerk keys, and at least one AI provider key. The template enables Celery, so either start Redis or set `USE_CELERY=false` to run tasks in-process during local development. Add GitHub App and Jira credentials only when you use those integrations.
 
 4. **Run Database Migrations**:
    ```bash
@@ -429,10 +398,7 @@ TraceIQ/
    ```bash
    uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
    ```
-   *(Optional)* If running with `CELERY_ALWAYS_EAGER=false`, launch a Celery worker in another terminal:
-   ```bash
-   uv run celery -A app.workers.celery_app worker --loglevel=info -c 4
-   ```
+   If you keep `USE_CELERY=true`, start Redis and a Celery worker in separate terminals. The Render free plan has no background worker, so its deployment runs tasks in the web process. Those in-process jobs are not durable across service restarts.
 
 ---
 
@@ -445,13 +411,7 @@ TraceIQ/
    ```
 
 2. **Configure Environment Variables**:
-   Create a `.env.local` file in the `frontend/` directory:
-   ```env
-   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-   CLERK_SECRET_KEY=sk_test_...
-   NEXT_PUBLIC_API_URL=http://localhost:8000
-   NEXT_PUBLIC_GITHUB_APP_NAME=traceiq-app
-   ```
+   Copy `frontend/.env.development.example` to `frontend/.env.local`. Set the Clerk keys and `NEXT_PUBLIC_API_URL=http://localhost:8000`.
 
 3. **Start the Development Server**:
    ```bash
@@ -528,6 +488,10 @@ Interactive OpenAPI Swagger UI is available at **`http://localhost:8000/docs`**.
 | `GET` | `/api/v1/workspaces` | — | List all accessible Personal and Team workspaces |
 | `POST` | `/api/v1/workspaces` | — | Create a new Team Workspace |
 | `POST` | `/api/v1/workspaces/{id}/invites` | — | Generate tokenized invite link (`/join/[token]`) |
+| `GET` / `POST` | `/api/v1/workspaces/{workspace_id}/projects` | `X-Workspace-Id` | List or create multi-repository projects |
+| `GET` / `POST` | `/api/v1/workspaces/{workspace_id}/projects/{project_id}/documents` | `X-Workspace-Id` | List or upload shared, versioned project source documents |
+| `GET` / `DELETE` | `/api/v1/workspaces/{workspace_id}/projects/{project_id}/documents/{document_id}` | `X-Workspace-Id` | Preview extracted document text or remove a document version |
+| `GET` / `POST` | `/api/v1/workspaces/{workspace_id}/projects/{project_id}/repositories` | `X-Workspace-Id` | List or link project repositories |
 | `GET` | `/api/v1/repositories` | `X-Workspace-Id` | List tracked repositories (supports `?all=true`) |
 | `POST` | `/api/v1/repositories` | `X-Workspace-Id` | Connect repository and trigger AST background indexing |
 | `PATCH` | `/api/v1/repositories/{id}/settings` | — | Update review automation or transfer workspace |
@@ -538,7 +502,7 @@ Interactive OpenAPI Swagger UI is available at **`http://localhost:8000/docs`**.
 | `GET` | `/api/v1/analysis/{job_id}` | `X-Workspace-Id` | Fetch completed blast radius impacted files and graph |
 | `GET` | `/api/v1/pr-drafts` | `X-Workspace-Id` | List generated PR drafts |
 | `POST` | `/api/v1/pr-drafts` | `X-Workspace-Id` | Trigger AI PR draft generation from requirement |
-| `GET` | `/api/v1/search/code` | `X-Workspace-Id` | Execute sub-15ms hybrid RRF search (`q=query`) |
+| `GET` | `/api/v1/search/code` | `X-Workspace-Id` | Execute hybrid RRF search (`q=query`) |
 | `POST` | `/api/v1/jira/oauth/authorize` | `X-Workspace-Id` | Generate Atlassian 3LO OAuth URL with Redis CSRF state |
 | `GET` | `/api/v1/jira/oauth/callback` | — | Exchange code for Fernet-encrypted tokens & auto-register webhook |
 | `POST` | `/api/v1/jira/oauth/webhook/sync` | `X-Workspace-Id` | Register or renew 30-day Jira Cloud dynamic webhook |
@@ -565,7 +529,7 @@ Interactive OpenAPI Swagger UI is available at **`http://localhost:8000/docs`**.
 
 TraceIQ features an enterprise-grade **Model Context Protocol (MCP)** server providing autonomous AI coding agents (Antigravity CLI, Cursor, Claude Desktop, Claude Code) with structured, governed access to TraceIQ's AST code graphs, requirements, and blast radius intelligence.
 
-It supports both high-performance local **`stdio`** (`traceiq-mcp`) and hosted **Streamable HTTP** (`/mcp`, disabled by default behind `MCP_SERVER_ENABLED=false`).
+It supports local **`stdio`** (`traceiq-mcp`) and hosted **Streamable HTTP** (`/mcp`). The Render deployment enables the hosted endpoint. Local deployments keep it disabled until OAuth issuer, signing keys, and resource URLs are configured.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -584,7 +548,7 @@ It supports both high-performance local **`stdio`** (`traceiq-mcp`) and hosted *
 ┌──────────────────────────┐  ┌──────────────────────────┐
 │  Neon PostgreSQL (State) │  │    Redis (Security Gate) │
 │  - Repositories & AST    │  │  - Two-Step Approvals    │
-│  - Requirements & Jira   │  │  - Async Celery Status   │
+│  - Requirements & Jira   │  │  - Background Job Status │
 │  - OAuth Grants & Audit  │  │  - Distributed Locks     │
 └──────────────────────────┘  └──────────────────────────┘
 ```
@@ -594,14 +558,14 @@ It supports both high-performance local **`stdio`** (`traceiq-mcp`) and hosted *
 - **PostgreSQL OAuth Persistence**: Implements RFC 7591 Dynamic Client Registration, single-use authorization code exchange with PKCE (`S256`), and rotating refresh tokens stored in `mcp_oauth_clients`, `mcp_authorization_codes`, `mcp_access_grants`, and `mcp_refresh_grants`. Opaque codes/tokens are SHA-256 hashed and client secrets are Fernet-encrypted (`enc:v1:`).
 - **Interactive Consent UI (`/mcp/authorize`)**: Integrates with Clerk as the identity provider, presenting a web UI (`frontend/app/(protected)/mcp/authorize`) where users select their target workspace and explicitly review/approve requested scopes (`read`, `write`, `admin`, `external`).
 - **Two-Step Redis Approval Gate**: Destructive actions (`delete_requirement`, `delete_impact_analysis`), external mutations (`post_jira_comment`, `transition_jira_issue`, `post_pr_review_comment_to_github`), and workspace membership changes generate a short-lived (300s) cryptographic challenge token in Redis requiring human-in-the-loop confirmation before execution.
-- **Asynchronous Celery Polling**: Heavy operations (code syncing, AST indexing, blast radius traversal) dispatch to Celery background workers and return an immediate job ID. Agents monitor progress via `get_workspace_job_status` without blocking connections.
+- **Asynchronous Job Polling**: Heavy operations (code syncing, AST indexing, blast radius traversal) dispatch through the configured job runner and return a job ID. Agents monitor progress via `get_workspace_job_status` without blocking connections.
 
 ### Governed Tool Catalog (28 Tools)
 
 | Domain | Tool Name | Scope | Role | Description |
 | :--- | :--- | :---: | :---: | :--- |
 | **Repositories** | `list_workspace_repositories` | `read` | Viewer+ | List connected repositories and sync status in the active workspace. |
-| | `sync_workspace_repository` | `write` | Member+ | Trigger asynchronous repository sync and snapshot creation via Celery. |
+| | `sync_workspace_repository` | `write` | Member+ | Trigger asynchronous repository sync and snapshot creation through the configured job runner. |
 | | `reindex_workspace_repository` | `write` | Member+ | Queue AST code graph reindexing for a repository snapshot. |
 | **Requirements** | `list_workspace_requirements` | `read` | Viewer+ | Query specifications with version numbers, Jira keys, and repo links. |
 | | `create_requirement` | `write` | Member+ | Create a new project requirement linked to a target repository. |
@@ -627,7 +591,7 @@ It supports both high-performance local **`stdio`** (`traceiq-mcp`) and hosted *
 | | `create_agent_session` | `write` | Member+ | Scaffold an autonomous LangGraph coding session. |
 | | `send_agent_message` | `write` | Member+ | Deliver user prompts or tool feedback into an active agent thread. |
 | | `decide_agent_approval` | `write` | Member+ | Approve or reject a paused Human-in-the-Loop checkpoint. |
-| **Job Monitoring** | `get_workspace_job_status` | `read` | Viewer+ | Unified polling tool for Analysis, Review, and Celery worker jobs. |
+| **Job Monitoring** | `get_workspace_job_status` | `read` | Viewer+ | Unified polling tool for analysis, review, and repository jobs. |
 
 ### Client Setup Examples
 

@@ -58,11 +58,11 @@ export const DOCS_NAV_GROUPS: NavGroup[] = [
         id: "core-concepts",
         label: "Core Concepts & Search",
         icon: <Zap className="w-4 h-4" />,
-        badge: "RRF 15ms",
+        badge: "RRF k=60",
       },
       {
         id: "ai-agent",
-        label: "Autonomous AI Agent",
+        label: "AI Agent & Execution Modes",
         icon: <Sparkles className="w-4 h-4" />,
         badge: "LangGraph",
       },

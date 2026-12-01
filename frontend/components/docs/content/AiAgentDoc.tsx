@@ -18,11 +18,34 @@ export function AiAgentDoc() {
           Autonomous LangGraph AI Coding Agent
         </h1>
         <p className="mt-4 text-base sm:text-lg text-[#555E6D] leading-relaxed">
-          TraceIQ embeds a persistent, codebase-aware coding agent built on LangGraph and Server-Sent Events (SSE). Unlike stateless chat wrappers, it resolves inline <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-xs">@mentions</code> against your workspace entities, fetches live GitHub PR diffs, verifies requirements via 2-hop AST traversal, and enforces Human-in-the-Loop approval gates before drafting changes.
+          TraceIQ provides a codebase-aware agent built on LangGraph and Server-Sent Events (SSE). It resolves inline <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-xs">@mentions</code> against workspace entities, fetches GitHub pull request context, and routes requests to repository, requirement, analysis, or review tools. Choose whether the agent starts tasks directly or pauses for your approval.
         </p>
       </div>
 
       <hr className="border-[#1B2A4A]/10" />
+
+      <section className="space-y-4">
+        <h2 id="execution-modes" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+          Autonomous and Permission-Required Modes
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 space-y-1.5">
+            <h3 className="font-serif font-bold text-[#111111]">Permission required</h3>
+            <p className="text-xs text-[#555E6D]">
+              The agent presents the proposed task in an approval prompt and waits for you to approve or reject it before execution.
+            </p>
+          </div>
+          <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 space-y-1.5">
+            <h3 className="font-serif font-bold text-[#111111]">Autonomous</h3>
+            <p className="text-xs text-[#555E6D]">
+              The agent starts the requested task without a task-level approval prompt. Workspace authorization and tool safety checks still apply.
+            </p>
+          </div>
+        </div>
+        <p className="text-sm text-[#555E6D]">
+          Select the mode for the agent session. Add <code className="font-mono bg-slate-100 px-1 rounded text-xs">@repo</code>, <code className="font-mono bg-slate-100 px-1 rounded text-xs">@req</code>, or <code className="font-mono bg-slate-100 px-1 rounded text-xs">@pr</code> context when a request depends on a specific repository, requirement, or pull request.
+        </p>
+      </section>
 
       {/* Interactive Chatbot & Graph Visual */}
       <section className="space-y-4">
@@ -66,7 +89,7 @@ export function AiAgentDoc() {
           <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 space-y-1.5">
             <h3 className="font-serif font-bold text-[#111111]">4. HITL Gates &amp; PR Drafter</h3>
             <p className="text-xs text-[#555E6D]">
-              Pauses cleanly at <code className="font-mono text-[11px]">hitl_starting_point</code> and <code className="font-mono text-[11px]">hitl_pre_review</code> until the user approves via <code className="font-mono text-[11px]">Command(resume=...)</code>.
+              In permission-required mode, shows the proposed task and waits for the user&apos;s approval decision before continuing the workflow.
             </p>
           </div>
         </div>
@@ -74,6 +97,20 @@ export function AiAgentDoc() {
         <DocsCallout type="note" title="Auto Repository Indexing & Dynamic Session Titles">
           When a newly bound repository lacks an AST index, the agent automatically dispatches repository indexing, generates a concise session title via <code className="font-mono">title_generator.py</code>, and streams progress over Redis SSE.
         </DocsCallout>
+      </section>
+
+      <section className="space-y-4 pt-2">
+        <h2 id="efficient-ai-processing" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+          Avoiding Repeated AI Work
+        </h2>
+        <ul className="space-y-2 text-sm text-[#333333]">
+          <li>• Repository indexing hashes file contents and skips files that have not changed.</li>
+          <li>• Structured AI results are cached briefly for identical, workspace-scoped requests. Cache entries include the selected provider settings and response schema.</li>
+          <li>• Pull request reviews reuse available impact context instead of repeating the same analysis when possible.</li>
+        </ul>
+        <p className="text-xs text-[#6B7280]">
+          These optimizations reduce repeated work. They do not guarantee a fixed token count or provider cost for a request.
+        </p>
       </section>
 
       {/* @Mentions & Live SSE Streaming */}

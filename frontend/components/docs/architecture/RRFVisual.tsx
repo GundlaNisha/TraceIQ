@@ -243,7 +243,7 @@ export function RRFVisual() {
 
           <div className="flex items-center gap-2 text-[11px] text-white bg-white/5 px-3 py-1.5 rounded-lg border border-white/10 shrink-0">
             <CheckCircle2 className="w-3.5 h-3.5 text-slate-300" />
-            <span className="font-semibold">Sub-15ms Single SQL Query</span>
+            <span className="font-semibold">Single Query RRF</span>
           </div>
         </div>
 

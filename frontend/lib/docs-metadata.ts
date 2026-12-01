@@ -38,14 +38,15 @@ export const DOCS_SECTION_METADATA: Record<string, DocSectionMeta> = {
     ],
   },
   architecture: {
-    title: "System Architecture & 4-Tier Topology",
+    title: "System Architecture & Data Flow",
     description:
-      "Deep-dive into TraceIQ's 4-tier model: Web UI, FastAPI orchestrator, Celery workers with Redis, and PostgreSQL with pgvector.",
+      "TraceIQ request flow across the Next.js app, FastAPI, in-process or Celery jobs, PostgreSQL, private Neon Object Storage, GitHub, and Jira.",
     keywords: [
       "TraceIQ architecture",
       "4-tier model",
       "FastAPI orchestrator",
-      "Celery Redis pipeline",
+      "in-process background jobs",
+      "private Neon Object Storage",
       "PostgreSQL pgvector",
       "system topology",
     ],
@@ -53,7 +54,7 @@ export const DOCS_SECTION_METADATA: Record<string, DocSectionMeta> = {
   working: {
     title: "How TraceIQ Works: 5-Stage Code Impact Pipeline",
     description:
-      "Step-by-step breakdown of repo ingestion, Tree-sitter AST syntax graphing, sub-15ms hybrid RRF search, 2-hop blast radius, and PR review.",
+      "Step-by-step breakdown of repository indexing, Tree-sitter AST graphs, hybrid RRF search, 2-hop impact analysis, and requirement-aware PR reviews.",
     keywords: [
       "how TraceIQ works",
       "execution pipeline",
@@ -77,9 +78,9 @@ export const DOCS_SECTION_METADATA: Record<string, DocSectionMeta> = {
     ],
   },
   "ai-agent": {
-    title: "Autonomous LangGraph AI Coding Agent",
+    title: "LangGraph AI Coding Agent",
     description:
-      "Persistent codebase-aware coding agent with LangGraph state machine, inline @mentions, AST traversal, and Human-in-the-Loop approval gates.",
+      "Workspace-aware LangGraph agent with repository, requirement, and PR tools, autonomous or permission-required execution, and Human-in-the-Loop approval.",
     keywords: [
       "LangGraph AI agent",
       "autonomous coding agent",
@@ -88,6 +89,9 @@ export const DOCS_SECTION_METADATA: Record<string, DocSectionMeta> = {
       "code explorer",
       "multi-provider AI failover",
       "inline mentions",
+      "autonomous execution mode",
+      "permission-required execution mode",
+      "AI request caching",
     ],
   },
   "jira-integration": {
@@ -118,12 +122,14 @@ export const DOCS_SECTION_METADATA: Record<string, DocSectionMeta> = {
     ],
   },
   "user-guides": {
-    title: "User Guides: Workspaces, Repositories & PR Audits",
+    title: "User Guides: Projects, Shared Documents & PR Reviews",
     description:
-      "Practical workflows for team workspaces, connecting GitHub repositories, analyzing requirements blast radius, and reviewing PRs.",
+      "How to group repositories into projects, upload shared source documents, run impact analysis, review pull requests, and read traceability status.",
     keywords: [
       "TraceIQ user guides",
       "team workspaces",
+      "multi-repository projects",
+      "central project documents",
       "connecting repositories",
       "PR code reviews",
       "traceability audit",
@@ -169,13 +175,14 @@ export const DOCS_SECTION_METADATA: Record<string, DocSectionMeta> = {
     ],
   },
   deployment: {
-    title: "Docker Containerization & Production Deployment",
+    title: "Deployment, Background Jobs & Storage",
     description:
-      "Production deployment guide: Docker Compose, Celery worker scaling, PostgreSQL pgvector provisioning, and security hardening.",
+      "Configure PostgreSQL with pgvector, Render in-process background jobs, optional Celery workers, private Neon Object Storage, and production security settings.",
     keywords: [
       "Docker deployment",
       "Docker Compose production",
-      "Celery scaling",
+      "Render deployment",
+      "Neon Object Storage",
       "PostgreSQL pgvector setup",
       "security hardening",
       "reverse proxy nginx",

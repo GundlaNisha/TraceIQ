@@ -56,10 +56,10 @@ async def validate_session(token: str) -> Session:
         </p>
       </section>
 
-      {/* 2. Sub-15ms Hybrid Search (RRF) */}
+      {/* 2. Hybrid Search (RRF) */}
       <section className="space-y-4 pt-2">
         <h2 id="hybrid-rrf-search" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
-          2. Sub-15ms Hybrid Search with Reciprocal Rank Fusion (RRF)
+          2. Hybrid Search with Reciprocal Rank Fusion (RRF)
         </h2>
         <p>
           Pure vector search struggles with exact variable names and schema IDs, while full-text keyword search misses conceptual synonyms. TraceIQ evaluates three independent signals and fuses them via <strong>Reciprocal Rank Fusion</strong>:
@@ -120,11 +120,13 @@ async def validate_session(token: str) -> Session:
           4. Autonomous Pull Request Review Engine
         </h2>
         <p>
-          When a developer opens or updates a pull request, TraceIQ automatically reviews the diff chunks against the active requirement:
+          When a developer opens or updates a pull request, TraceIQ reviews the diff against linked Jira criteria and the central documents for the repository&apos;s project when available. It also checks correctness, security, reliability, performance, and tests on every review. If no requirement is supplied, it runs a normal code review and does not invent requirement gaps.
         </p>
         <ul className="space-y-2 text-sm text-[#333333]">
           <li>• <strong>AST Diff Chunking:</strong> Parses the unified diff into structured per-file patch chunks.</li>
           <li>• <strong>Requirement Compliance:</strong> Compares changed code against the requirement acceptance criteria.</li>
+          <li>• <strong>Security and Reliability:</strong> Checks trust boundaries, access control, input handling, failure paths, and operational risks in the supplied change.</li>
+          <li>• <strong>Code Suggestions:</strong> Includes concrete, reviewable code snippets for supported improvements, grounded in files from the pull request diff.</li>
           <li>• <strong>Inline Comments:</strong> If an unaddressed requirement edge case is found, TraceIQ posts a structured review comment directly to the GitHub PR.</li>
           <li>• <strong>CI Integration:</strong> Incorporates live GitHub CI check conclusions into the review prompt context, elevating severity when broken checks match modified files.</li>
         </ul>

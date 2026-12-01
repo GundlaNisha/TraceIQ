@@ -13,32 +13,28 @@ export function MultiProviderVisual() {
     name: string;
     model: string;
     role: string;
-    latency: string;
     badge: string;
   }[] = [
     {
       id: "gemini",
       name: "Google Gemini",
-      model: "gemini/gemini-3.5-flash-lite",
-      role: "Primary + 384d Vectors",
-      latency: "420ms",
-      badge: "Primary Tier",
+      model: "Model set in backend config",
+      role: "Chat and embedding provider",
+      badge: "Configured Provider",
     },
     {
       id: "groq",
       name: "Groq Cloud",
-      model: "groq/llama-3.3-70b-versatile",
-      role: "Sub-Second LPU Pool",
-      latency: "310ms",
-      badge: "Round-Robin",
+      model: "Model set in backend config",
+      role: "Optional chat provider",
+      badge: "Configured Provider",
     },
     {
       id: "opencode",
       name: "OpenCode Zen",
-      model: "opencode/qwen-coder",
-      role: "Dedicated Coding Fallback",
-      latency: "480ms",
-      badge: "Failover Pool",
+      model: "OpenAI-compatible endpoint",
+      role: "Optional chat provider",
+      badge: "Configured Provider",
     },
   ];
 
@@ -141,7 +137,7 @@ export function MultiProviderVisual() {
                   {p.name}
                 </text>
                 <text x={xPos + 66} y="66" textAnchor="middle" fill={isCooling ? "#EF4444" : "#94A3B8"} fontSize="9" fontWeight="bold" fontFamily="monospace">
-                  {isCooling ? "COOLDOWN (60s)" : `ACTIVE (${p.latency})`}
+                  {isCooling ? "COOLDOWN (60s)" : "ACTIVE"}
                 </text>
                 <text x={xPos + 66} y="84" textAnchor="middle" fill="#64748B" fontSize="8.5" fontFamily="monospace">
                   {p.role}
@@ -181,7 +177,7 @@ export function MultiProviderVisual() {
                   <span className={isCooling ? "text-white font-bold" : "text-slate-400"}>
                     {isCooling ? "Click to restore healthy" : "Simulate 429 quota"}
                   </span>
-                  <span className="text-slate-500">{p.latency}</span>
+                  <span className="text-slate-500">Backend setting</span>
                 </div>
               </button>
             );

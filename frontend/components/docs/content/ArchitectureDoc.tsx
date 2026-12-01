@@ -19,7 +19,7 @@ export function ArchitectureDoc() {
           System Architecture
         </h1>
         <p className="mt-4 text-base sm:text-lg text-[#555E6D] leading-relaxed">
-          TraceIQ is architected as an asynchronous, event-driven distributed platform that bridges product requirements, AST code graphs, Jira issues, and pull request reviews. It strictly decouples synchronous HTTP routing from background AST extraction workers and AI review orchestrators.
+          TraceIQ connects workspace-scoped projects, shared source documents, requirements, repository code graphs, impact analysis, and pull request reviews. Background tasks run in-process on the hosted Render free deployment; Celery with Redis is available when a separate worker is configured.
         </p>
       </div>
 
@@ -33,7 +33,7 @@ export function ArchitectureDoc() {
               System Topology &amp; Pipeline Data Flow
             </h2>
             <p className="text-sm text-[#555E6D] mt-1 font-sans">
-              Production-grade view of the entire request lifecycle — from dashboard ingress to async workers and storage. Fully visible, no scrolling.
+              Follow requests from the web app through the API, job runner, AI providers, database, and GitHub or Jira integrations.
             </p>
           </div>
         </div>
@@ -66,7 +66,7 @@ export function ArchitectureDoc() {
             </p>
             <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] font-mono text-emerald-700">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>Sub-24ms First Paint • X-Workspace-Id Isolation</span>
+              <span>Workspace-scoped API access</span>
             </div>
           </div>
 
@@ -86,7 +86,7 @@ export function ArchitectureDoc() {
             </p>
             <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] font-mono text-sky-700">
               <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-              <span>1,200 req/sec • Redis CacheService &amp; Locks</span>
+              <span>Redis caching and distributed locks</span>
             </div>
           </div>
 
@@ -106,7 +106,7 @@ export function ArchitectureDoc() {
             </p>
             <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] font-mono text-purple-700">
               <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />
-              <span>100k AST Nodes/min • Hybrid RRF k=60</span>
+              <span>Incremental indexing • Hybrid RRF k=60</span>
             </div>
           </div>
 
@@ -117,16 +117,16 @@ export function ArchitectureDoc() {
                 Tier 04 // Storage &amp; Sync
               </span>
               <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-100 text-slate-700 font-semibold">
-                Postgres + Jira + GitHub
+                PostgreSQL + Neon Storage + APIs
               </span>
             </div>
             <h3 className="font-serif font-bold text-lg text-[#111111]">Storage &amp; Delivery Layer</h3>
             <p className="text-xs sm:text-sm text-[#555E6D] leading-relaxed">
-              PostgreSQL 16 with pgvector HNSW indexing. Posts CI-aware inline PR reviews, correlates GitHub Actions failures against blast radius files, and triggers bidirectional Jira OAuth transitions and ADF comments.
+              PostgreSQL stores requirements, project document text, and code indexes. Private Neon Object Storage holds repository snapshots. GitHub and Jira provide pull requests, CI, issues, and workflow actions.
             </p>
             <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] font-mono text-amber-700">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-              <span>ACID Storage • Automated GitHub PR Comments</span>
+              <span>Project Context • Private Repository Snapshots</span>
             </div>
           </div>
 
@@ -175,8 +175,8 @@ export function ArchitectureDoc() {
               </tr>
               <tr className="hover:bg-slate-50/70 transition-colors">
                 <td className="px-5 py-3.5 font-bold text-[#111111]">LLM Engine &amp; Review</td>
-                <td className="px-5 py-3.5 text-accent font-bold">Google Gemini 3.5 Flash Lite</td>
-                <td className="px-5 py-3.5 font-sans text-[#555E6D]">High-speed structured Pydantic review dispatching via LiteLLM &amp; Instructor</td>
+                <td className="px-5 py-3.5 text-accent font-bold">Configured AI Provider</td>
+                <td className="px-5 py-3.5 font-sans text-[#555E6D]">Provider and model are selected through backend settings; reviews use structured output with LiteLLM and Instructor</td>
               </tr>
               <tr className="hover:bg-slate-50/70 transition-colors">
                 <td className="px-5 py-3.5 font-bold text-[#111111]">CI Checks &amp; Actions API</td>
@@ -185,8 +185,13 @@ export function ArchitectureDoc() {
               </tr>
               <tr className="hover:bg-slate-50/70 transition-colors">
                 <td className="px-5 py-3.5 font-bold text-[#111111]">Task Queuing &amp; Execution</td>
-                <td className="px-5 py-3.5 text-accent font-bold">Celery + Redis / In-Process</td>
-                <td className="px-5 py-3.5 font-sans text-[#555E6D]">Distributed background workers with event-loop safe in-process fallback runner</td>
+                <td className="px-5 py-3.5 text-accent font-bold">In-Process / Optional Celery</td>
+                <td className="px-5 py-3.5 font-sans text-[#555E6D]">Render free runs jobs in the API process; Redis and Celery are optional for a separate worker deployment</td>
+              </tr>
+              <tr className="hover:bg-slate-50/70 transition-colors">
+                <td className="px-5 py-3.5 font-bold text-[#111111]">Project Files</td>
+                <td className="px-5 py-3.5 text-accent font-bold">PostgreSQL + Neon Object Storage</td>
+                <td className="px-5 py-3.5 font-sans text-[#555E6D]">Project document text and metadata in PostgreSQL; repository snapshots in a private S3-compatible Neon bucket</td>
               </tr>
               <tr className="hover:bg-slate-50/70 transition-colors">
                 <td className="px-5 py-3.5 font-bold text-[#111111]">Jira Integration</td>

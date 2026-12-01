@@ -13,7 +13,7 @@ export function TroubleshootingDoc() {
     },
     {
       q: "Does TraceIQ upload my entire proprietary codebase to third-party LLMs?",
-      a: "No. Only relevant semantic code chunks (retrieved via sub-15ms hybrid RRF search) and AST call graphs are sent in the context window. Your full raw repository remains securely in your private database.",
+      a: "TraceIQ sends relevant code chunks, pull request diffs, linked requirements, and shared project document text to the AI provider configured for analysis or review. It does not send a full repository archive as prompt context. Check your provider's data handling terms before connecting private repositories.",
     },
     {
       q: "Can I run TraceIQ completely self-hosted?",
@@ -33,7 +33,7 @@ export function TroubleshootingDoc() {
           Troubleshooting &amp; FAQ
         </h1>
         <p className="mt-3 text-base text-[#6B7280] leading-relaxed">
-          Solutions to common environment configurations, database errors, worker concurrency questions, and frequently asked questions.
+            Solutions to database, background job, Jira, and project document issues, plus answers about data flow and hosting.
         </p>
       </div>
 
@@ -64,13 +64,13 @@ export function TroubleshootingDoc() {
         <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 space-y-2">
           <h3 className="font-serif font-bold text-sm text-[#111111] flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600" />
-            <span>2. Celery tasks remain in &quot;queued&quot; status</span>
+            <span>2. Jobs remain queued when Celery is enabled</span>
           </h3>
           <p className="text-xs text-[#6B7280]">
-            For local development without running a separate Redis and Celery worker process, set eager execution in <code className="font-mono">backend/.env</code>:
+            If your deployment uses Celery, confirm Redis is reachable and a worker is running. For local development or the Render free configuration, set <code className="font-mono">USE_CELERY=false</code> to run jobs in the API process instead:
           </p>
           <DocsCodeBlock
-            code="CELERY_ALWAYS_EAGER=true"
+            code="USE_CELERY=false\nCELERY_ALWAYS_EAGER=true"
             language="env"
           />
         </div>
@@ -82,7 +82,7 @@ export function TroubleshootingDoc() {
             <span>3. Jira OAuth shows &quot;Localhost detected — Auto-Webhook skipped&quot;</span>
           </h3>
           <p className="text-xs text-[#6B7280]">
-            Atlassian Jira Cloud refuses private <code className="font-mono bg-slate-100 px-1">http://localhost</code> webhook URLs. Run <code className="font-mono bg-slate-100 px-1">ngrok http 8000</code>, set <code className="font-mono bg-slate-100 px-1">PUBLIC_BACKEND_URL=https://&lt;your-id&gt;.ngrok-free.app</code> in <code className="font-mono">backend/.env.local</code>, restart the backend, and click <strong>Register Webhook</strong> in the Jira modal.
+            Atlassian Jira Cloud refuses private <code className="font-mono bg-slate-100 px-1">http://localhost</code> webhook URLs. Run <code className="font-mono bg-slate-100 px-1">ngrok http 8000</code>, set <code className="font-mono bg-slate-100 px-1">PUBLIC_BACKEND_URL=https://&lt;your-id&gt;.ngrok-free.app</code> in <code className="font-mono">backend/.env</code>, restart the backend, and register the webhook from the Jira settings.
           </p>
         </div>
 

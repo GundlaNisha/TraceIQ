@@ -51,6 +51,54 @@ export function ApiReferenceDoc() {
     },
     {
       method: "GET",
+      path: "/api/v1/workspaces/{workspace_id}/projects",
+      desc: "List workspace projects and their linked repositories.",
+      auth: true,
+    },
+    {
+      method: "POST",
+      path: "/api/v1/workspaces/{workspace_id}/projects",
+      desc: "Create a project in the active workspace.",
+      auth: true,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/workspaces/{workspace_id}/projects/{project_id}/repositories",
+      desc: "List repositories linked to a project.",
+      auth: true,
+    },
+    {
+      method: "POST",
+      path: "/api/v1/workspaces/{workspace_id}/projects/{project_id}/repositories",
+      desc: "Link a workspace repository to a project.",
+      auth: true,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/workspaces/{workspace_id}/projects/{project_id}/documents",
+      desc: "List versioned central documents shared across the project's repositories.",
+      auth: true,
+    },
+    {
+      method: "POST",
+      path: "/api/v1/workspaces/{workspace_id}/projects/{project_id}/documents",
+      desc: "Upload up to 10 central documents at once. Accepts Markdown, text, PDF, and DOCX files up to 1 MiB each.",
+      auth: true,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/workspaces/{workspace_id}/projects/{project_id}/documents/{document_id}",
+      desc: "Read extracted text for a project document version.",
+      auth: true,
+    },
+    {
+      method: "DELETE",
+      path: "/api/v1/workspaces/{workspace_id}/projects/{project_id}/documents/{document_id}",
+      desc: "Remove a project document version when the caller has project management permission.",
+      auth: true,
+    },
+    {
+      method: "GET",
       path: "/api/v1/requirements",
       desc: "List all product requirements with version numbers and Jira links.",
       auth: true,
@@ -118,7 +166,7 @@ export function ApiReferenceDoc() {
     {
       method: "GET",
       path: "/api/v1/search/code",
-      desc: "Execute sub-15ms hybrid RRF search (pgvector + tsvector + symbols).",
+      desc: "Execute hybrid RRF search across pgvector, tsvector, and AST symbols.",
       auth: true,
     },
     {
@@ -226,7 +274,7 @@ export function ApiReferenceDoc() {
     {
       method: "GET",
       path: "/api/v1/traceability",
-      desc: "Fetch continuous traceability matrix and compliance health score.",
+      desc: "Fetch per-repository requirement mappings with the latest impact analysis, review iterations, run statuses, and coverage summary.",
       auth: true,
     },
   ];
@@ -320,7 +368,7 @@ Content-Type: application/json`}
           Example cURL Requests
         </h2>
 
-        <h4 className="font-serif font-bold text-sm text-[#111111]">1. Execute Sub-15ms Hybrid Search</h4>
+        <h4 className="font-serif font-bold text-sm text-[#111111]">1. Execute Hybrid Search</h4>
         <DocsCodeBlock
           code={`curl -X GET "http://localhost:8000/api/v1/search/code?q=session%20revocation&repo_id=repo_123" \\
   -H "Authorization: Bearer $CLERK_TOKEN" \\

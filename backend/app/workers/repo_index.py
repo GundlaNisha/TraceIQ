@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 import tarfile
@@ -5,7 +6,7 @@ import tempfile
 import time
 import uuid
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, text, update
 
 from app.core.config import settings
 from app.core.redaction import is_sensitive_path, redact_sensitive_text
@@ -100,6 +101,15 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
         repo_uuid = uuid.UUID(repository_id)
         snap_uuid = uuid.UUID(snapshot_id)
 
+        # Serialize repository indexing across workers. A session-level lock
+        # survives transaction commits and is released when this worker session
+        # closes, including on exceptions.
+        advisory_lock_key = repo_uuid.int & ((1 << 63) - 1)
+        await session.execute(
+            text("SELECT pg_advisory_lock(:lock_key)"),
+            {"lock_key": advisory_lock_key},
+        )
+
         # 1. Fetch snapshot tarball info
         result = await session.execute(
             select(RepositorySnapshot).where(RepositorySnapshot.id == snap_uuid)
@@ -124,18 +134,6 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
             update(Repository)
             .where(Repository.id == repo_uuid)
             .values(sync_status="syncing")
-        )
-        await session.commit()
-
-        # Clean prior index records for this repository if re-indexing
-        await session.execute(
-            delete(CodeDependency).where(CodeDependency.repository_id == repo_uuid)
-        )
-        await session.execute(
-            delete(CodeChunk).where(CodeChunk.repository_id == repo_uuid)
-        )
-        await session.execute(
-            delete(RepositoryFile).where(RepositoryFile.repository_id == repo_uuid)
         )
         await session.commit()
 
@@ -196,23 +194,55 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                 f"Discovered {len(discovered_files)} indexable files in repo {repository_id}"
             )
 
-            # 4. Ingest RepositoryFiles in bulk
-            file_records: list[RepositoryFile] = []
-            for rel_path, ext, _ in discovered_files:
-                file_records.append(
-                    RepositoryFile(
-                        repository_id=repo_uuid,
-                        snapshot_id=snap_uuid,
-                        file_path=rel_path,
-                        language=ext.strip("."),
-                    )
+            # Reuse index rows and vectors for files whose redacted content is
+            # unchanged. The first sync after this migration populates hashes.
+            existing_res = await session.execute(
+                select(RepositoryFile).where(
+                    RepositoryFile.repository_id == repo_uuid
                 )
+            )
+            existing_files = existing_res.scalars().all()
+            existing_by_path = {record.file_path: record for record in existing_files}
+            discovered_paths = {rel_path for rel_path, _, _ in discovered_files}
+            file_records: list[tuple[str, RepositoryFile]] = []
+            files_to_parse: list[tuple[str, str, str]] = []
+            file_id_map: dict[str, uuid.UUID] = {}
+            deleted_paths = set(existing_by_path) - discovered_paths
+            changed_or_deleted_paths = set(deleted_paths)
 
-            session.add_all(file_records)
+            for rel_path, ext, source in discovered_files:
+                content_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+                existing = existing_by_path.get(rel_path)
+                if existing and existing.content_hash == content_hash:
+                    existing.snapshot_id = snap_uuid
+                    existing.language = ext.strip(".")
+                    file_id_map[rel_path] = existing.id
+                    continue
+
+                changed_or_deleted_paths.add(rel_path)
+                record = RepositoryFile(
+                    repository_id=repo_uuid,
+                    snapshot_id=snap_uuid,
+                    file_path=rel_path,
+                    language=ext.strip("."),
+                    content_hash=content_hash,
+                )
+                file_records.append((rel_path, record))
+                files_to_parse.append((rel_path, ext, source))
+
+            session.add_all(record for _, record in file_records)
             await session.flush()
+            file_id_map.update(
+                {rel_path: record.id for rel_path, record in file_records}
+            )
 
-            # Map rel_path -> RepositoryFile.id
-            file_id_map = {rf.file_path: rf.id for rf in file_records}
+            unchanged_count = len(discovered_files) - len(files_to_parse)
+            logger.info(
+                "Repository %s indexing %s changed files and reusing %s unchanged files",
+                repository_id,
+                len(files_to_parse),
+                unchanged_count,
+            )
 
             # 5. Extract symbols, dependencies, and chunks
             symbol_records: list[CodeSymbol] = []
@@ -222,7 +252,7 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
             ] = []  # (file_id, chunk_dict)
             all_chunk_texts: list[str] = []
 
-            for rel_path, ext, source in discovered_files:
+            for rel_path, ext, source in files_to_parse:
                 file_id = file_id_map.get(rel_path)
                 if not file_id:
                     continue
@@ -256,6 +286,19 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                 for c in chunks:
                     all_chunks_metadata.append((file_id, c))
                     all_chunk_texts.append(c["text"])
+
+            # Replace graph edges only for changed/deleted source files.
+            # Edges from unchanged files remain valid and avoid reparsing them.
+            if changed_or_deleted_paths:
+                await session.execute(
+                    delete(CodeDependency).where(
+                        CodeDependency.repository_id == repo_uuid,
+                        or_(
+                            CodeDependency.source_file.in_(changed_or_deleted_paths),
+                            CodeDependency.target_file.in_(deleted_paths),
+                        ),
+                    )
+                )
 
             # 6. Bulk Insert Symbols and Dependencies
             if symbol_records:
@@ -312,6 +355,16 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                     session.add_all(embedding_records[i : i + BULK_BATCH_SIZE])
                 await session.flush()
 
+        # Atomically replace obsolete files after new rows are ready. Database
+        # cascades remove old symbols/chunks/embeddings while unchanged ones stay.
+        current_file_ids = list(file_id_map.values())
+        stale_files = delete(RepositoryFile).where(
+            RepositoryFile.repository_id == repo_uuid
+        )
+        if current_file_ids:
+            stale_files = stale_files.where(~RepositoryFile.id.in_(current_file_ids))
+        await session.execute(stale_files)
+
         # 9. Mark completed & commit
         await session.execute(
             update(Repository)
@@ -323,6 +376,6 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
         elapsed = time.perf_counter() - start_time
         logger.info(
             f"⚡ Repository {repository_id} indexed in {elapsed:.2f}s "
-            f"({len(discovered_files)} files, {len(symbol_records)} symbols, "
+            f"({len(discovered_files)} files, {unchanged_count} reused, {len(symbol_records)} parsed symbols, "
             f"{len(all_chunk_texts)} chunks, {len(dependency_records)} dependencies)."
         )

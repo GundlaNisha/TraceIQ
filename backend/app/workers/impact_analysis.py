@@ -156,7 +156,11 @@ async def _run_impact_analysis_async(job_id: str):
 
             # 7. Dispatch Graph-Augmented Impact Analysis to AI
             ai_result = await dispatch_impact_analysis(
-                req.text, chunks, dependencies, project_documents
+                req.text,
+                chunks,
+                dependencies,
+                project_documents,
+                cache_scope=str(job.repository_id),
             )
 
             # 8. Set progress=85

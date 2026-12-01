@@ -1,5 +1,5 @@
 import os
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _env = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development")).lower()
@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     ai_strategy: str = "round_robin"
     ai_provider_order: str = "gemini,opencode,groq"
     ai_provider_cooldown_seconds: int = 60
+    ai_structured_max_tokens: int = Field(default=4096, ge=512, le=8192)
 
     llm_base_url: str = ""
     llm_model: str = ""

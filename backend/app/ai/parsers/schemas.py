@@ -31,12 +31,12 @@ class PRReviewCodeSuggestionOutput(BaseModel):
     line_number: int | None = None
     rationale: str = Field(min_length=1, max_length=1200)
     language: str = Field(min_length=1, max_length=40)
-    suggested_code: str = Field(min_length=1, max_length=5000)
+    suggested_code: str = Field(min_length=1, max_length=2500)
 
 
 class PRReviewOutput(BaseModel):
     findings: list[PRReviewFindingOutput]
     summary: str  # Overall AI summary of the PR review
     code_suggestions: list[PRReviewCodeSuggestionOutput] = Field(
-        default_factory=list, max_length=5
+        default_factory=list, max_length=3
     )

@@ -253,7 +253,7 @@ def _format_code_suggestions_for_github(
 ) -> str:
     """Format bounded code proposals as fenced snippets for a GitHub review."""
     rendered: list[str] = []
-    for index, suggestion in enumerate(suggestions[:5], start=1):
+    for index, suggestion in enumerate(suggestions[:3], start=1):
         if isinstance(suggestion, str):
             # Preserve display for historical reviews from the text-only contract.
             rendered.append(f"- {_escape_github_markdown_text(suggestion[:1200])}")
@@ -265,7 +265,7 @@ def _format_code_suggestions_for_github(
         language = re.sub(
             r"[^a-zA-Z0-9_+#.-]", "", str(suggestion.get("language", ""))
         )[:32]
-        code = str(suggestion.get("suggested_code", ""))[:5000]
+        code = str(suggestion.get("suggested_code", ""))[:2500]
         line_number = suggestion.get("line_number")
         location = f"{path}:{line_number}" if isinstance(line_number, int) else path
         fence_length = max(
@@ -465,6 +465,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                         req_text,
                         analysis_context,
                         ci_context,
+                        cache_scope=str(repository_id),
                     )
 
                 tasks = [
@@ -492,7 +493,12 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     pr_diff = pr_diff[:120_000] + "\n\n[... diff truncated ...]"
 
                 ai_result = await dispatch_pr_review(
-                    pr_title, pr_diff, req_text, analysis_context, ci_context
+                    pr_title,
+                    pr_diff,
+                    req_text,
+                    analysis_context,
+                    ci_context,
+                    cache_scope=str(repository_id),
                 )
                 all_findings = ai_result.findings
                 all_code_suggestions = ai_result.code_suggestions
@@ -507,13 +513,13 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 if path not in changed_paths or not code:
                     continue
                 normalized = suggestion.model_copy(
-                    update={"file_path": path, "suggested_code": code[:5000]}
+                    update={"file_path": path, "suggested_code": code[:2500]}
                 )
                 key = f"{path.casefold()}\0{code.casefold()}"
                 if key not in seen_suggestions:
                     unique_suggestions.append(normalized.model_dump())
                     seen_suggestions.add(key)
-                if len(unique_suggestions) == 5:
+                if len(unique_suggestions) == 3:
                     break
 
             # 8. Persist per-file raw diffs (powers the inline diff viewer)

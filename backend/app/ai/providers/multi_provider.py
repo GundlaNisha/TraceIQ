@@ -257,6 +257,7 @@ class MultiProviderRouter(ProviderAdapter):
                         {"role": "user", "content": user_prompt},
                     ],
                     response_model=response_model,
+                    max_tokens=settings.ai_structured_max_tokens,
                     max_retries=2,
                     **extra_kwargs,
                 )

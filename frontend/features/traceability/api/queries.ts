@@ -15,12 +15,16 @@ export function useTraceabilityMatrix(repositoryId?: string | null) {
       if (!res.ok) throw new Error("Failed to fetch traceability matrix");
       return res.json() as Promise<TraceabilityMatrixResponse>;
     },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     refetchInterval: (query) => {
-      // If any items are in_progress, poll every 3 seconds
-      const hasInProgress = query.state.data?.items?.some(
-        (item) => item.compliance_status === "in_progress"
+      const hasActiveWork = query.state.data?.items?.some(
+        (item) =>
+          item.compliance_status === "in_progress" ||
+          item.latest_analysis?.status === "queued" ||
+          item.latest_analysis?.status === "running"
       );
-      return hasInProgress ? 3000 : false;
+      return hasActiveWork ? 5000 : false;
     },
   });
 }

@@ -50,16 +50,16 @@ class TraceabilityRow(BaseModel):
     text: str
     repository_id: UUID
     repository_name: str
-    created_at: datetime
+    updated_at: datetime
     compliance_status: (
-        str  # "verified", "gaps_flagged", "in_progress", "pending_verification"
+        str  # verified | gaps_flagged | in_progress | pending_verification | failed
     )
     compliance_score: int  # 0 to 100
     latest_analysis: TraceabilityAnalysisItem | None = None
     reviews: list[TraceabilityReviewItem] = []
 
-    @field_serializer("created_at")
-    def serialize_created_at(self, dt: datetime, _info):
+    @field_serializer("updated_at")
+    def serialize_updated_at(self, dt: datetime, _info):
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         return dt.isoformat()
@@ -73,6 +73,7 @@ class TraceabilitySummary(BaseModel):
     gaps_count: int
     in_progress_count: int
     pending_count: int
+    failed_count: int = 0
     overall_coverage_pct: int
 
 

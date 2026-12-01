@@ -46,6 +46,9 @@ export const metadata: Metadata = {
   },
   verification: {
     google: googleSiteVerification,
+    other: {
+      "msvalidate.01": "3A3A9315A36DA2B2B9A5EF8F1C2F9D9C",
+    },
   },
   authors: [{ name: "TraceIQ Engineering" }],
   creator: "TraceIQ",

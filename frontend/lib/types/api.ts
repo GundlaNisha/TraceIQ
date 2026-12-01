@@ -56,7 +56,7 @@ export interface AnalysisJob {
   repository_name?: string | null;
   workspace_id?: string | null;
   workspace_name?: string | null;
-  result?: any;
+  result?: unknown;
   created_at: string;
 }
 
@@ -129,8 +129,8 @@ export interface TraceabilityRow {
   text: string;
   repository_id: string;
   repository_name: string;
-  created_at: string;
-  compliance_status: "verified" | "gaps_flagged" | "in_progress" | "pending_verification";
+  updated_at: string;
+  compliance_status: "verified" | "gaps_flagged" | "in_progress" | "pending_verification" | "failed";
   compliance_score: number;
   latest_analysis?: TraceabilityAnalysisItem | null;
   reviews: TraceabilityReviewItem[];
@@ -142,6 +142,7 @@ export interface TraceabilitySummary {
   gaps_count: number;
   in_progress_count: number;
   pending_count: number;
+  failed_count: number;
   overall_coverage_pct: number;
 }
 

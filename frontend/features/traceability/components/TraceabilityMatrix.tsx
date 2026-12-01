@@ -32,6 +32,7 @@ import {
   FileText,
   GitCommit,
   CheckCircle,
+  XCircle,
 } from "lucide-react";
 
 const STATUS_CONFIG = {
@@ -59,6 +60,12 @@ const STATUS_CONFIG = {
     icon: HelpCircle,
     desc: "Requirement defined; awaiting PR implementation & review",
   },
+  failed: {
+    label: "Run Failed",
+    badgeClass: "bg-rose-50 text-rose-700 border-rose-200/60",
+    icon: XCircle,
+    desc: "The latest analysis or review failed before it could verify this requirement",
+  },
 } as const;
 
 export function TraceabilityMatrix() {
@@ -69,7 +76,7 @@ export function TraceabilityMatrix() {
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [copiedReqId, setCopiedReqId] = useState<string | null>(null);
 
-  const { data: matrixData, isLoading, isError } = useTraceabilityMatrix(
+  const { data: matrixData, isLoading, isError, refetch } = useTraceabilityMatrix(
     selectedRepoId ? selectedRepoId : null
   );
   const { data: repos = [] } = useRepositories();
@@ -107,14 +114,14 @@ export function TraceabilityMatrix() {
     });
   }, [matrixData, statusFilter, searchQuery]);
 
-  const handleCopyReqText = (reqId: string, text: string) => {
-    navigator.clipboard.writeText(text);
+  const handleCopyReqText = async (reqId: string, text: string) => {
+    await navigator.clipboard.writeText(text);
     setCopiedReqId(reqId);
     setTimeout(() => setCopiedReqId(null), 1800);
   };
 
   const handleExportCSV = () => {
-    if (!matrixData?.items?.length) return;
+    if (!filteredItems.length) return;
     const headers = [
       "Requirement ID",
       "Title",
@@ -129,28 +136,30 @@ export function TraceabilityMatrix() {
       "Requirement Gaps",
     ];
 
-    const rows = matrixData.items.map((item) => {
-      const uniquePRs = Array.from(new Set(item.reviews.map((r) => `#${r.pr_number}`))).join(" | ");
-      const totalHigh = item.reviews.reduce((sum, r) => sum + r.finding_counts.high, 0);
-      const totalMed = item.reviews.reduce((sum, r) => sum + r.finding_counts.medium, 0);
-      const totalGaps = item.reviews.reduce((sum, r) => sum + r.finding_counts.gaps_count, 0);
+    const rows = filteredItems.map((item) => {
+      const latestReviews = groupPRReviews(item.reviews).map((group) => group.latestReview);
+      const uniquePRs = latestReviews.map((review) => `#${review.pr_number}`).join(" | ");
+      const completedReviews = latestReviews.filter((review) => review.status === "completed");
+      const totalHigh = completedReviews.reduce((sum, review) => sum + review.finding_counts.high, 0);
+      const totalMed = completedReviews.reduce((sum, review) => sum + review.finding_counts.medium, 0);
+      const totalGaps = completedReviews.reduce((sum, review) => sum + review.finding_counts.gaps_count, 0);
 
       return [
         item.requirement_id,
-        `"${item.title.replace(/"/g, '""')}"`,
+        item.title,
         `v${item.version_number}`,
         item.repository_name,
         item.compliance_status,
         `${item.compliance_score}%`,
         item.latest_analysis?.impacted_files_count ?? 0,
-        `"${uniquePRs}"`,
+        uniquePRs,
         totalHigh,
         totalMed,
         totalGaps,
-      ].join(",");
+      ].map((value) => csvCell(String(value))).join(",");
     });
 
-    const csvContent = [headers.join(","), ...rows].join("\n");
+    const csvContent = [headers.map(csvCell).join(","), ...rows].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -165,22 +174,36 @@ export function TraceabilityMatrix() {
   };
 
   const handleCopyMarkdown = () => {
-    if (!matrixData?.items?.length) return;
-    const summary = matrixData.summary;
+    if (!matrixData || !filteredItems.length) return;
+    const summary = {
+      total_requirements: filteredItems.length,
+      verified_count: filteredItems.filter((item) => item.compliance_status === "verified").length,
+      gaps_count: filteredItems.filter((item) => item.compliance_status === "gaps_flagged").length,
+      pending_count: filteredItems.filter((item) => item.compliance_status === "pending_verification").length,
+      failed_count: filteredItems.filter((item) => item.compliance_status === "failed").length,
+      overall_coverage_pct: filteredItems.length
+        ? Math.round(
+            (filteredItems.filter((item) => item.compliance_status === "verified" || item.compliance_status === "gaps_flagged").length / filteredItems.length) * 100
+          )
+        : 0,
+    };
     let md = `# TraceIQ Traceability & Compliance Matrix\n`;
     md += `Generated: ${new Date().toLocaleString()}\n\n`;
     md += `### Summary\n`;
-    md += `- **Total Requirements**: ${summary.total_requirements}\n`;
+    md += `- **Requirement/Repository Links**: ${summary.total_requirements}\n`;
     md += `- **Verified Compliant**: ${summary.verified_count}\n`;
     md += `- **Gaps Flagged**: ${summary.gaps_count}\n`;
     md += `- **Pending Verification**: ${summary.pending_count}\n`;
-    md += `- **Compliance Pass Rate**: ${summary.total_requirements > 0 ? Math.round((summary.verified_count / summary.total_requirements) * 100) : 0}%\n\n`;
+    md += `- **Run Failed**: ${summary.failed_count}\n`;
+    md += `- **Reviewed Coverage**: ${summary.overall_coverage_pct}%\n\n`;
     md += `| Requirement | Repo | Compliance | Score | Impacted Files | Linked PRs |\n`;
     md += `|---|---|---|---|---|---|\n`;
 
-    matrixData.items.forEach((item) => {
-      const prs = Array.from(new Set(item.reviews.map((r) => `#${r.pr_number}`))).join(", ") || "None";
-      md += `| **v${item.version_number}: ${item.title}** | ${item.repository_name} | ${item.compliance_status.toUpperCase()} | ${item.compliance_score}% | ${item.latest_analysis?.impacted_files_count ?? 0} files | ${prs} |\n`;
+    filteredItems.forEach((item) => {
+      const prs = groupPRReviews(item.reviews).map(({ prNumber }) => `#${prNumber}`).join(", ") || "None";
+      const title = item.title.replaceAll("|", "\\|").replaceAll("\n", " ");
+      const repository = item.repository_name.replaceAll("|", "\\|").replaceAll("\n", " ");
+      md += `| **v${item.version_number}: ${title}** | ${repository} | ${item.compliance_status.toUpperCase().replaceAll("_", " ")} | ${item.compliance_score}% | ${item.latest_analysis?.impacted_files_count ?? 0} files | ${prs} |\n`;
     });
 
     navigator.clipboard.writeText(md);
@@ -204,6 +227,9 @@ export function TraceabilityMatrix() {
         <AlertTriangle className="w-8 h-8 mx-auto mb-2 text-rose-500" />
         <p className="font-semibold text-lg">Failed to load Traceability Matrix</p>
         <p className="text-xs text-rose-500/80 mt-1">Please check API connectivity and try again.</p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()} className="mt-3">
+          Retry loading
+        </Button>
       </div>
     );
   }
@@ -214,12 +240,11 @@ export function TraceabilityMatrix() {
     gaps_count: 0,
     in_progress_count: 0,
     pending_count: 0,
+    failed_count: 0,
     overall_coverage_pct: 0,
   };
 
-  const verifiedPercentage = summary.total_requirements > 0
-    ? Math.round((summary.verified_count / summary.total_requirements) * 100)
-    : 0;
+  const coveragePercentage = Math.max(0, Math.min(100, summary.overall_coverage_pct));
 
   return (
     <div className="flex flex-col gap-7 max-w-[1400px] mx-auto w-full">
@@ -266,11 +291,11 @@ export function TraceabilityMatrix() {
       </div>
 
       {/* KPI Metrics Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7 gap-3">
         <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-border/50 p-5 shadow-sm">
-          <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Total Requirements</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Requirement Links</div>
           <div className="text-3xl font-serif font-bold text-foreground mt-2">{summary.total_requirements}</div>
-          <div className="text-xs text-muted-foreground mt-1">Tracked across repositories</div>
+          <div className="text-xs text-muted-foreground mt-1">Requirement to repository mappings</div>
         </div>
 
         <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-border/50 p-5 shadow-sm">
@@ -290,6 +315,22 @@ export function TraceabilityMatrix() {
         </div>
 
         <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-border/50 p-5 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5" /> In Progress
+          </div>
+          <div className="text-3xl font-serif font-bold text-blue-700 mt-2">{summary.in_progress_count}</div>
+          <div className="text-xs text-muted-foreground mt-1">Analysis or review running</div>
+        </div>
+
+        <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-border/50 p-5 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+            <XCircle className="w-3.5 h-3.5" /> Run Failed
+          </div>
+          <div className="text-3xl font-serif font-bold text-rose-700 mt-2">{summary.failed_count}</div>
+          <div className="text-xs text-muted-foreground mt-1">Needs a retry to verify</div>
+        </div>
+
+        <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-border/50 p-5 shadow-sm">
           <div className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
             <HelpCircle className="w-3.5 h-3.5" /> Pending Review
           </div>
@@ -299,13 +340,13 @@ export function TraceabilityMatrix() {
 
         <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-border/50 p-5 shadow-sm col-span-2 sm:col-span-1">
           <div className="text-xs font-bold uppercase tracking-wider text-accent flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5" /> Compliance Rate
+            <ShieldCheck className="w-3.5 h-3.5" /> Reviewed Coverage
           </div>
-          <div className="text-3xl font-serif font-bold text-accent mt-2">{verifiedPercentage}%</div>
+          <div className="text-3xl font-serif font-bold text-accent mt-2">{coveragePercentage}%</div>
           <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2 overflow-hidden">
             <div
               className="bg-accent h-full rounded-full transition-all duration-500"
-              style={{ width: `${verifiedPercentage}%` }}
+              style={{ width: `${coveragePercentage}%` }}
             />
           </div>
         </div>
@@ -320,6 +361,7 @@ export function TraceabilityMatrix() {
             { id: "verified", label: "Verified" },
             { id: "gaps_flagged", label: "Gaps Flagged" },
             { id: "in_progress", label: "In Progress" },
+            { id: "failed", label: "Run Failed" },
             { id: "pending_verification", label: "Pending" },
           ].map((pill) => {
             const isActive = statusFilter === pill.id;
@@ -328,7 +370,8 @@ export function TraceabilityMatrix() {
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                aria-pressed={isActive}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                   isActive
                     ? "bg-foreground text-background shadow-sm"
                     : "bg-slate-100/80 text-muted-foreground hover:text-foreground hover:bg-slate-100"
@@ -345,7 +388,8 @@ export function TraceabilityMatrix() {
           <select
             value={selectedRepoId}
             onChange={(e) => setSelectedRepoId(e.target.value)}
-            className="px-3 py-1.5 text-xs bg-slate-50 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/50 text-foreground font-medium"
+            aria-label="Filter by repository"
+            className="h-10 min-w-44 px-3 text-xs bg-slate-50 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/50 text-foreground font-medium"
           >
             <option value="">All Repositories</option>
             {repos.map((r: Repository) => (
@@ -361,7 +405,7 @@ export function TraceabilityMatrix() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search matrix…"
-              className="pl-8 text-xs h-8 rounded-xl bg-slate-50 border-border"
+              className="pl-8 text-xs h-10 rounded-xl bg-slate-50 border-border"
             />
           </div>
         </div>
@@ -373,55 +417,75 @@ export function TraceabilityMatrix() {
           <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center text-muted-foreground">
             <Filter className="w-6 h-6" />
           </div>
-          <p className="text-foreground text-base font-semibold">No matrix entries match your filters</p>
-          <p className="text-xs text-muted-foreground">Try selecting a different status or clearing your search query.</p>
+          <p className="text-foreground text-base font-semibold">
+            {matrixData?.items.length
+              ? "No matrix entries match your filters"
+              : "No requirements are tracked yet"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {matrixData?.items.length
+              ? "Try selecting a different status or clearing your search query."
+              : "Add requirements and map them to repositories to start tracking impact and PR reviews."}
+          </p>
         </div>
       ) : (
         <div className="rounded-2xl border border-border/40 bg-white/80 backdrop-blur-md shadow-sm overflow-hidden">
-          <table className="w-full text-sm border-collapse">
+          <div role="region" aria-label="Requirement traceability table" tabIndex={0} className="w-full overflow-x-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+          <table className="w-full table-fixed text-sm border-collapse">
+            <colgroup>
+              <col className="w-[4%]" />
+              <col className="w-[29%]" />
+              <col className="w-[13%]" />
+              <col className="w-[15%]" />
+              <col className="w-[22%]" />
+              <col className="w-[17%]" />
+            </colgroup>
             <thead className="bg-slate-50/70 border-b border-border/40">
               <tr>
-                <th className="w-10 px-4 py-4" />
-                <th className="text-left px-5 py-4 font-semibold text-muted text-xs tracking-wider uppercase min-w-[280px]">
+                <th className="px-1 py-4" />
+                <th className="text-left px-3 2xl:px-4 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
                   Requirement
                 </th>
-                <th className="text-left px-5 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
+                <th className="text-left px-2 2xl:px-3 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
                   Repository
                 </th>
-                <th className="text-left px-5 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                  Impact Blast Radius
+                <th className="text-left px-2 2xl:px-3 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
+                  Impact
                 </th>
-                <th className="text-left px-5 py-4 font-semibold text-muted text-xs tracking-wider uppercase min-w-[220px]">
-                  Linked PR Reviews
+                <th className="text-left px-2 2xl:px-3 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
+                  PR Reviews
                 </th>
-                <th className="text-left px-5 py-4 font-semibold text-muted text-xs tracking-wider uppercase">
-                  Compliance Status
+                <th className="text-left px-2 2xl:px-3 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
+                  Status
                 </th>
               </tr>
             </thead>
             <tbody>
               {filteredItems.map((item: TraceabilityRow) => {
-                const isExpanded = Boolean(expandedRows[item.requirement_id]);
+                const rowId = `${item.requirement_id}:${item.repository_id}`;
+                const isExpanded = Boolean(expandedRows[rowId]);
                 const statusCfg =
                   STATUS_CONFIG[item.compliance_status] ?? STATUS_CONFIG.pending_verification;
                 const StatusIcon = statusCfg.icon;
                 const groupedPRs = groupPRReviews(item.reviews);
 
                 return (
-                  <FragmentWrapper key={item.requirement_id}>
+                  <FragmentWrapper key={rowId}>
                     {/* Main Row */}
                     <tr
-                      className={`border-b border-border/40 transition-colors cursor-pointer ${
+                      className={`border-b border-border/40 transition-colors ${
                         isExpanded
                           ? "bg-accent/[0.04] border-b-0"
                           : "hover:bg-slate-50/60"
                       }`}
-                      onClick={() => toggleRow(item.requirement_id)}
                     >
                       {/* Chevron Button */}
-                      <td className="px-4 py-4 text-center">
+                      <td className="px-1 py-4 text-center">
                         <button
                           type="button"
+                          aria-label={`${isExpanded ? "Collapse" : "Expand"} ${item.title} for ${item.repository_name}`}
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleRow(rowId)}
                           className={`p-1.5 rounded-lg transition-colors ${
                             isExpanded ? "bg-accent/15 text-accent" : "hover:bg-slate-200/60 text-muted-foreground"
                           }`}
@@ -435,46 +499,52 @@ export function TraceabilityMatrix() {
                       </td>
 
                       {/* Requirement Info */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-bold shrink-0">
+                      <td className="min-w-0 px-3 2xl:px-4 py-4">
+                        <div className="flex min-w-0 items-center gap-2 mb-1">
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-[10px] font-bold shrink-0">
                             v{item.version_number}
                           </span>
-                          <h4 className="font-semibold text-foreground truncate max-w-sm" title={item.title}>
+                          <h4 className="min-w-0 font-semibold text-foreground line-clamp-2 break-words" title={item.title}>
                             {item.title}
                           </h4>
                         </div>
-                        <p className="text-xs text-muted-foreground line-clamp-1 max-w-md">{item.text}</p>
-                        <div className="text-[11px] text-muted-foreground/70 mt-1">
-                          Updated {formatTimeAgo(item.created_at)}
+                        <p className="text-[11px] 2xl:text-xs text-muted-foreground line-clamp-1 break-words">{item.text}</p>
+                        <div className="text-[10px] 2xl:text-[11px] text-muted-foreground/70 mt-1">
+                          Updated {formatTimeAgo(item.updated_at)}
                         </div>
                       </td>
 
                       {/* Repository */}
-                      <td className="px-5 py-4">
-                        <span className="font-semibold text-foreground text-xs">{item.repository_name}</span>
+                      <td className="min-w-0 px-2 2xl:px-3 py-4">
+                        <span className="block font-semibold text-foreground text-[11px] 2xl:text-xs break-words">{item.repository_name}</span>
                       </td>
 
                       {/* Impact Blast Radius */}
-                      <td className="px-5 py-4" onClick={(e) => e.stopPropagation()}>
+                      <td className="min-w-0 px-2 2xl:px-3 py-4" onClick={(e) => e.stopPropagation()}>
                         {item.latest_analysis ? (
                           <Link
                             href={`/analysis/${item.latest_analysis.id}`}
                             className="inline-flex flex-col gap-1 group/link hover:opacity-80 transition-opacity"
                           >
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold flex items-center gap-1 border border-blue-200/50">
-                                <FileCode2 className="w-3.5 h-3.5" />
-                                {item.latest_analysis.impacted_files_count} file{item.latest_analysis.impacted_files_count !== 1 ? "s" : ""}
-                              </span>
-                              {item.latest_analysis.high_risk_count > 0 && (
-                                <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold flex items-center gap-0.5 border border-rose-200/50">
-                                  <Flame className="w-3 h-3" /> {item.latest_analysis.high_risk_count} High
+                            {item.latest_analysis.status === "completed" ? (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="max-w-full px-2 py-1 rounded-full bg-blue-50 text-blue-700 text-[10px] 2xl:text-xs font-semibold flex items-center gap-1 border border-blue-200/50">
+                                  <FileCode2 className="w-3 h-3 shrink-0" />
+                                  {item.latest_analysis.impacted_files_count} file{item.latest_analysis.impacted_files_count !== 1 ? "s" : ""}
                                 </span>
-                              )}
-                            </div>
+                                {item.latest_analysis.high_risk_count > 0 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold flex items-center gap-0.5 border border-rose-200/50">
+                                    <Flame className="w-3 h-3" /> {item.latest_analysis.high_risk_count} High risk
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border ${getRunStatusClass(item.latest_analysis.status)}`}>
+                                {formatRunStatus(item.latest_analysis.status)}
+                              </span>
+                            )}
                             <span className="text-[11px] text-muted-foreground flex items-center gap-0.5">
-                              Analyzed {formatTimeAgo(item.latest_analysis.created_at)}
+                              {item.latest_analysis.status === "completed" ? "Analyzed" : "Started"} {formatTimeAgo(item.latest_analysis.created_at)}
                               <ArrowUpRight className="w-3 h-3 opacity-0 group-hover/link:opacity-100 transition-opacity text-accent" />
                             </span>
                           </Link>
@@ -489,14 +559,14 @@ export function TraceabilityMatrix() {
                       </td>
 
                       {/* Linked PR Reviews */}
-                      <td className="px-5 py-4" onClick={(e) => e.stopPropagation()}>
+                      <td className="min-w-0 px-2 2xl:px-3 py-4" onClick={(e) => e.stopPropagation()}>
                         {groupedPRs.length > 0 ? (
                           <div className="flex flex-col gap-1.5">
                             {groupedPRs.slice(0, 2).map(({ prNumber, latestReview, totalIterations }) => (
-                              <div key={`pr-${prNumber}`} className="flex items-center gap-2">
+                              <div key={`pr-${prNumber}`} className="flex min-w-0 items-center gap-1">
                                 <Link
                                   href={`/pr-reviews/${latestReview.id}`}
-                                  className="group/pr inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-accent transition-colors truncate max-w-[180px]"
+                                  className="group/pr inline-flex min-w-0 items-center gap-1 text-[11px] 2xl:text-xs font-semibold text-foreground hover:text-accent transition-colors"
                                   title={`PR #${prNumber}: ${latestReview.pr_title}`}
                                 >
                                   <GitPullRequest className="w-3.5 h-3.5 text-accent shrink-0" />
@@ -504,7 +574,11 @@ export function TraceabilityMatrix() {
                                 </Link>
 
                                 <div className="flex items-center gap-1 shrink-0">
-                                  {latestReview.finding_counts.gaps_count > 0 ? (
+                                  {latestReview.status !== "completed" ? (
+                                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${getRunStatusClass(latestReview.status)}`}>
+                                      {formatRunStatus(latestReview.status)}
+                                    </span>
+                                  ) : latestReview.finding_counts.gaps_count > 0 ? (
                                     <span className="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold border border-amber-200/60">
                                       {latestReview.finding_counts.gaps_count} Gap{latestReview.finding_counts.gaps_count !== 1 ? "s" : ""}
                                     </span>
@@ -538,15 +612,17 @@ export function TraceabilityMatrix() {
                       </td>
 
                       {/* Compliance Status & Progress Bar */}
-                      <td className="px-5 py-4">
+                      <td className="min-w-0 px-2 2xl:px-3 py-4">
                         <div className="flex flex-col gap-1.5 items-start">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${statusCfg.badgeClass}`}
+                            className={`max-w-full inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] 2xl:text-xs font-semibold border ${statusCfg.badgeClass}`}
                           >
-                            <StatusIcon className="w-3.5 h-3.5" />
-                            {statusCfg.label}
+                            <StatusIcon className="w-3 h-3 shrink-0" />
+                            <span className="min-w-0 break-words">{statusCfg.label}</span>
                           </span>
                           <div className="flex items-center gap-2">
+                            {item.compliance_status === "verified" || item.compliance_status === "gaps_flagged" ? (
+                              <>
                             <div className="w-16 bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${
@@ -562,6 +638,10 @@ export function TraceabilityMatrix() {
                             <span className="text-[11px] font-bold text-muted-foreground">
                               {item.compliance_score}%
                             </span>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">Not scored yet</span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -590,7 +670,7 @@ export function TraceabilityMatrix() {
                                       {item.title}
                                     </h4>
                                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                                      Created {formatDateTime(item.created_at)}
+                                      Last updated {formatDateTime(item.updated_at)}
                                     </p>
                                   </div>
                                   <Button
@@ -610,7 +690,7 @@ export function TraceabilityMatrix() {
 
                                 <div>
                                   <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 flex items-center gap-1">
-                                    <FileText className="w-3 h-3 text-accent" /> Acceptance Criteria
+                                      <FileText className="w-3 h-3 text-accent" /> Requirement Details
                                   </div>
                                   <div className="p-3.5 rounded-xl bg-slate-50/80 border-l-4 border-accent text-foreground text-xs leading-relaxed font-mono whitespace-pre-wrap border-y border-r border-border/40 max-h-48 overflow-y-auto">
                                     {item.text}
@@ -634,7 +714,8 @@ export function TraceabilityMatrix() {
                                   )}
                                 </div>
 
-                                {item.latest_analysis ? (
+                                    {item.latest_analysis ? (
+                                      item.latest_analysis.status === "completed" ? (
                                   <div className="flex flex-col gap-2">
                                     <div className="flex items-center gap-2">
                                       <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200/50">
@@ -654,6 +735,18 @@ export function TraceabilityMatrix() {
                                       Analysis completed {formatTimeAgo(item.latest_analysis.created_at)}
                                     </p>
                                   </div>
+                                      ) : (
+                                        <div className="flex flex-col gap-2 rounded-xl bg-slate-50 p-4">
+                                          <span className={`w-fit px-2.5 py-1 rounded-full text-xs font-semibold border ${getRunStatusClass(item.latest_analysis.status)}`}>
+                                            {formatRunStatus(item.latest_analysis.status)}
+                                          </span>
+                                          <p className="text-xs text-muted-foreground">
+                                            {item.latest_analysis.status === "failed"
+                                              ? "This analysis did not produce impact results. Open the run to inspect it, then retry."
+                                              : `Analysis started ${formatTimeAgo(item.latest_analysis.created_at)}.`}
+                                          </p>
+                                        </div>
+                                      )
                                 ) : (
                                   <div className="py-2 text-center flex flex-col items-center gap-1.5">
                                     <p className="text-xs text-muted-foreground">No impact analysis run for this version yet.</p>
@@ -677,7 +770,7 @@ export function TraceabilityMatrix() {
                                     </div>
                                     <p className="text-xs text-muted-foreground mt-0.5">
                                       {groupedPRs.length > 0
-                                        ? `${groupedPRs.length} Pull Request${groupedPRs.length !== 1 ? "s" : ""} verified against this requirement`
+                                        ? `${groupedPRs.length} linked Pull Request${groupedPRs.length !== 1 ? "s" : ""}`
                                         : "Awaiting PR review execution"}
                                     </p>
                                   </div>
@@ -698,7 +791,7 @@ export function TraceabilityMatrix() {
                                   </div>
                                 ) : (
                                   <div className="flex flex-col gap-4">
-                                    {groupedPRs.map(({ prNumber, latestReview, totalIterations, history }) => (
+                                    {groupedPRs.map(({ prNumber, latestReview, totalIterations }) => (
                                       <div
                                         key={`pr-audit-card-${prNumber}`}
                                         className="p-4 rounded-xl bg-slate-50/60 border border-border/60 flex flex-col gap-3"
@@ -714,7 +807,7 @@ export function TraceabilityMatrix() {
                                                 </span>
                                               )}
                                               <span className="text-xs text-muted-foreground">
-                                                Reviewed {formatTimeAgo(latestReview.created_at)}
+                                                {latestReview.status === "completed" ? "Reviewed" : formatRunStatus(latestReview.status)} {formatTimeAgo(latestReview.created_at)}
                                               </span>
                                             </div>
                                             <h5 className="text-xs font-semibold text-foreground mt-1">
@@ -757,7 +850,11 @@ export function TraceabilityMatrix() {
                                         {/* Severity & Gaps Pills */}
                                         <div className="flex items-center justify-between pt-2 border-t border-border/30 flex-wrap gap-2">
                                           <div className="flex items-center gap-1.5 flex-wrap">
-                                            {latestReview.finding_counts.gaps_count > 0 ? (
+                                        {latestReview.status !== "completed" ? (
+                                          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${getRunStatusClass(latestReview.status)}`}>
+                                            {formatRunStatus(latestReview.status)} — findings unavailable
+                                          </span>
+                                        ) : latestReview.finding_counts.gaps_count > 0 ? (
                                               <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200/60 flex items-center gap-1">
                                                 <AlertTriangle className="w-3 h-3" /> {latestReview.finding_counts.gaps_count} Requirement Gap{latestReview.finding_counts.gaps_count !== 1 ? "s" : ""}
                                               </span>
@@ -785,7 +882,11 @@ export function TraceabilityMatrix() {
                                           </div>
 
                                           <div className="text-[11px] font-semibold text-muted-foreground">
-                                            Score: <span className="text-foreground">{item.compliance_score}%</span>
+                                            Requirement score: <span className="text-foreground">
+                                              {item.compliance_status === "verified" || item.compliance_status === "gaps_flagged"
+                                                ? `${item.compliance_score}%`
+                                                : "not available"}
+                                            </span>
                                           </div>
                                         </div>
                                       </div>
@@ -803,6 +904,7 @@ export function TraceabilityMatrix() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </div>
@@ -824,6 +926,35 @@ function groupPRReviews(reviews: TraceabilityReviewItem[]) {
     prNumber: prNum,
     latestReview: revs[0], // ordered desc by created_at in backend
     totalIterations: revs.length,
-    history: revs,
   }));
+}
+
+function formatRunStatus(status: string) {
+  switch (status) {
+    case "queued":
+      return "Queued";
+    case "running":
+      return "Running";
+    case "completed":
+      return "Completed";
+    case "failed":
+      return "Failed";
+    default:
+      return "Status unavailable";
+  }
+}
+
+function getRunStatusClass(status: string) {
+  if (status === "queued" || status === "running") {
+    return "bg-blue-50 text-blue-700 border-blue-200";
+  }
+  if (status === "failed") {
+    return "bg-rose-50 text-rose-700 border-rose-200";
+  }
+  return "bg-slate-100 text-slate-700 border-slate-200";
+}
+
+function csvCell(value: string) {
+  const safeValue = /^[\t\r ]*[=+@-]/.test(value) ? `'${value}` : value;
+  return `"${safeValue.replaceAll('"', '""')}"`;
 }

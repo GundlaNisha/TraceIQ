@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import cached
@@ -74,8 +74,8 @@ def _traceability_cache_key(*args, **kwargs) -> str:
     current_user = kwargs.get("current_user")
     workspace_id = get_active_workspace_id(request)
     if workspace_id:
-        return f"ws:{workspace_id}:traceability:{repository_id or 'all'}"
-    return f"user:{current_user.id}:traceability:{repository_id or 'all'}"
+        return f"ws:{workspace_id}:traceability:v2:{repository_id or 'all'}"
+    return f"user:{current_user.id}:traceability:v2:{repository_id or 'all'}"
 
 
 @router.get(
@@ -83,7 +83,7 @@ def _traceability_cache_key(*args, **kwargs) -> str:
     response_model=TraceabilityMatrixResponse,
     dependencies=[Depends(require_traceability_access)],
 )
-@cached(ttl=300, key_builder=_traceability_cache_key)
+@cached(ttl=3, key_builder=_traceability_cache_key)
 async def get_traceability_matrix(
     request: Request,
     repository_id: str | None = Query(None),
@@ -111,7 +111,9 @@ async def get_traceability_matrix(
         try:
             repository_uuid = uuid.UUID(repository_id)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid repository ID") from exc
+            raise HTTPException(
+                status_code=400, detail="Invalid repository ID"
+            ) from exc
         repository = await db.get(Repository, repository_uuid)
         if repository is None:
             raise NotFoundError("Repository not found")
@@ -129,20 +131,20 @@ async def get_traceability_matrix(
             if member is None:
                 raise ForbiddenError("Not authorized to view this repository")
 
-    # 1. Query Requirements with Repository
-    req_stmt = (
-        select(Requirement, Repository.name)
-        .join(Repository, Requirement.repository_id == Repository.id)
-    )
+    # Load requirements first. Project-level requirements can map to multiple
+    # repositories, so the matrix needs one row for every requirement/repository pair.
+    req_stmt = select(Requirement)
 
     if target_ws:
         req_stmt = req_stmt.where(Requirement.workspace_id == target_ws)
     elif repository_uuid:
         req_stmt = req_stmt.where(
             (Requirement.repository_id == repository_uuid)
-            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
-                ProjectRequirementRepository.repository_id == repository_uuid
-            )))
+            | Requirement.id.in_(
+                select(ProjectRequirementRepository.requirement_id).where(
+                    ProjectRequirementRepository.repository_id == repository_uuid
+                )
+            )
         )
     else:
         user_ws_subq = select(WorkspaceMember.workspace_id).where(
@@ -156,33 +158,130 @@ async def get_traceability_matrix(
     if repository_uuid and target_ws:
         req_stmt = req_stmt.where(
             (Requirement.repository_id == repository_uuid)
-            | (Requirement.id.in_(select(ProjectRequirementRepository.requirement_id).where(
-                ProjectRequirementRepository.repository_id == repository_uuid
-            )))
+            | Requirement.id.in_(
+                select(ProjectRequirementRepository.requirement_id).where(
+                    ProjectRequirementRepository.repository_id == repository_uuid
+                )
+            )
         )
-
-    req_stmt = req_stmt.order_by(desc(Requirement.updated_at))
+    req_stmt = req_stmt.order_by(desc(Requirement.updated_at), desc(Requirement.id))
     req_res = await db.execute(req_stmt)
-    requirements_data = req_res.all()
+    requirements = req_res.scalars().all()
+
+    requirement_ids = [requirement.id for requirement in requirements]
+    requirement_repo_map: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    direct_repository_ids = {requirement.repository_id for requirement in requirements}
+
+    if requirement_ids:
+        mapping_stmt = (
+            select(
+                ProjectRequirementRepository.requirement_id,
+                Repository.id,
+                Repository.name,
+            )
+            .join(
+                Repository, Repository.id == ProjectRequirementRepository.repository_id
+            )
+            .where(ProjectRequirementRepository.requirement_id.in_(requirement_ids))
+        )
+        if target_ws:
+            mapping_stmt = mapping_stmt.where(Repository.workspace_id == target_ws)
+        if repository_uuid:
+            mapping_stmt = mapping_stmt.where(Repository.id == repository_uuid)
+        mapping_stmt = mapping_stmt.order_by(
+            Repository.name, ProjectRequirementRepository.repository_id
+        )
+        mapping_result = await db.execute(mapping_stmt)
+        for req_id, repo_id, repo_name in mapping_result.all():
+            requirement_repo_map.setdefault(req_id, []).append((repo_id, repo_name))
+
+    direct_repo_stmt = select(Repository.id, Repository.name).where(
+        Repository.id.in_(direct_repository_ids or {uuid.UUID(int=0)})
+    )
+    if target_ws:
+        direct_repo_stmt = direct_repo_stmt.where(Repository.workspace_id == target_ws)
+    if repository_uuid:
+        direct_repo_stmt = direct_repo_stmt.where(Repository.id == repository_uuid)
+    direct_repo_result = await db.execute(direct_repo_stmt)
+    direct_repo_names = {repo_id: name for repo_id, name in direct_repo_result.all()}
+
+    requirement_rows: list[tuple[Requirement, uuid.UUID, str]] = []
+    for requirement in requirements:
+        mapped_repositories = requirement_repo_map.get(requirement.id, [])
+        if requirement.project_id and mapped_repositories:
+            requirement_rows.extend(
+                (requirement, repo_id, repo_name)
+                for repo_id, repo_name in mapped_repositories
+            )
+            continue
+        repository_name = direct_repo_names.get(requirement.repository_id)
+        if repository_name:
+            requirement_rows.append(
+                (requirement, requirement.repository_id, repository_name)
+            )
 
     items: list[TraceabilityRow] = []
+
+    row_pairs = list(
+        {
+            (requirement.id, repository_id)
+            for requirement, repository_id, _ in requirement_rows
+        }
+    )
+    analyses_by_pair: dict[
+        tuple[uuid.UUID, uuid.UUID], tuple[AnalysisJob, ImpactResult | None]
+    ] = {}
+    reviews_by_pair: dict[tuple[uuid.UUID, uuid.UUID], list[PRReview]] = {}
+    findings_by_review: dict[uuid.UUID, list[PRReviewFinding]] = {}
+
+    if row_pairs:
+        analysis_result = await db.execute(
+            select(AnalysisJob, ImpactResult)
+            .outerjoin(ImpactResult, AnalysisJob.id == ImpactResult.job_id)
+            .where(
+                tuple_(AnalysisJob.requirement_id, AnalysisJob.repository_id).in_(
+                    row_pairs
+                )
+            )
+            .order_by(desc(AnalysisJob.created_at), desc(AnalysisJob.id))
+        )
+        for job, impact in analysis_result.all():
+            analyses_by_pair.setdefault(
+                (job.requirement_id, job.repository_id), (job, impact)
+            )
+
+        review_result = await db.execute(
+            select(PRReview)
+            .where(
+                tuple_(PRReview.requirement_id, PRReview.repository_id).in_(row_pairs)
+            )
+            .order_by(desc(PRReview.created_at), desc(PRReview.id))
+        )
+        all_reviews = review_result.scalars().all()
+        for review in all_reviews:
+            reviews_by_pair.setdefault(
+                (review.requirement_id, review.repository_id), []
+            ).append(review)
+
+        if all_reviews:
+            finding_result = await db.execute(
+                select(PRReviewFinding).where(
+                    PRReviewFinding.pr_review_id.in_(
+                        [review.id for review in all_reviews]
+                    )
+                )
+            )
+            for finding in finding_result.scalars().all():
+                findings_by_review.setdefault(finding.pr_review_id, []).append(finding)
 
     verified_count = 0
     gaps_count = 0
     in_progress_count = 0
     pending_count = 0
+    failed_count = 0
 
-    for req, repo_name in requirements_data:
-        # Fetch latest analysis job & impact result for this requirement
-        analysis_stmt = (
-            select(AnalysisJob, ImpactResult)
-            .outerjoin(ImpactResult, AnalysisJob.id == ImpactResult.job_id)
-            .where(AnalysisJob.requirement_id == req.id)
-            .order_by(desc(AnalysisJob.created_at))
-            .limit(1)
-        )
-        analysis_res = await db.execute(analysis_stmt)
-        analysis_row = analysis_res.first()
+    for req, row_repository_id, repo_name in requirement_rows:
+        analysis_row = analyses_by_pair.get((req.id, row_repository_id))
 
         latest_analysis = None
         if analysis_row and analysis_row[0]:
@@ -191,9 +290,17 @@ async def get_traceability_matrix(
             high_risk_count = 0
             if impact and isinstance(impact.impacted_files, dict):
                 files = impact.impacted_files.get("impacted_files", [])
+                files = (
+                    [file for file in files if isinstance(file, dict)]
+                    if isinstance(files, list)
+                    else []
+                )
                 impacted_files_count = len(files)
                 high_risk_count = sum(
-                    1 for f in files if (f.get("confidence") or 0) >= 0.6
+                    1
+                    for file in files
+                    if isinstance(file.get("confidence"), (int, float))
+                    and file["confidence"] >= 0.6
                 )
 
             latest_analysis = TraceabilityAnalysisItem(
@@ -204,43 +311,44 @@ async def get_traceability_matrix(
                 created_at=job.created_at,
             )
 
-        # Fetch all PR reviews for this requirement
-        pr_stmt = (
-            select(PRReview)
-            .where(PRReview.requirement_id == req.id)
-            .order_by(desc(PRReview.created_at))
-        )
-        pr_res = await db.execute(pr_stmt)
-        reviews = pr_res.scalars().all()
+        reviews = reviews_by_pair.get((req.id, row_repository_id), [])
 
         review_items: list[TraceabilityReviewItem] = []
         has_running_review = False
         has_completed_review = False
+        has_failed_review = False
         total_high = 0
         total_medium = 0
         total_low = 0
         total_req_gaps = 0
 
+        latest_reviews_by_pr: dict[int, PRReview] = {}
+        for review in reviews:
+            latest_reviews_by_pr.setdefault(review.pr_number, review)
+
+        latest_review_ids = {review.id for review in latest_reviews_by_pr.values()}
         for r in reviews:
             if r.status == "running" or r.status == "queued":
-                has_running_review = True
+                if r.id in latest_review_ids:
+                    has_running_review = True
             elif r.status == "completed":
-                has_completed_review = True
+                if r.id in latest_review_ids:
+                    has_completed_review = True
+            elif r.status == "failed" and r.id in latest_review_ids:
+                has_failed_review = True
 
-            # Fetch findings for this review
-            f_stmt = select(PRReviewFinding).where(PRReviewFinding.pr_review_id == r.id)
-            f_res = await db.execute(f_stmt)
-            findings = f_res.scalars().all()
+            findings = findings_by_review.get(r.id, [])
 
             h = sum(1 for f in findings if f.severity == "high")
             m = sum(1 for f in findings if f.severity == "medium")
             low = sum(1 for f in findings if f.severity == "low")
             gaps = sum(1 for f in findings if f.requirement_gap)
 
-            total_high += h
-            total_medium += m
-            total_low += low
-            total_req_gaps += gaps
+            if r.id in latest_review_ids and r.status == "completed":
+                total_high += h
+                total_medium += m
+                total_low += low
+                total_req_gaps += gaps
 
             review_items.append(
                 TraceabilityReviewItem(
@@ -262,12 +370,22 @@ async def get_traceability_matrix(
             )
 
         # Determine compliance status and score
-        if has_running_review or (
-            latest_analysis and latest_analysis.status == "running"
-        ):
+        analysis_active = latest_analysis and latest_analysis.status in {
+            "queued",
+            "running",
+        }
+        if has_running_review or analysis_active:
             status = "in_progress"
-            score = 60
+            score = 0
             in_progress_count += 1
+        elif has_failed_review or (
+            not has_completed_review
+            and latest_analysis
+            and latest_analysis.status == "failed"
+        ):
+            status = "failed"
+            score = 0
+            failed_count += 1
         elif has_completed_review:
             if total_high == 0 and total_req_gaps == 0:
                 status = "verified"
@@ -282,7 +400,7 @@ async def get_traceability_matrix(
                 gaps_count += 1
         else:
             status = "pending_verification"
-            score = 40 if latest_analysis else 0
+            score = 0
             pending_count += 1
 
         items.append(
@@ -291,9 +409,9 @@ async def get_traceability_matrix(
                 title=req.title,
                 version_number=req.version_number,
                 text=req.text,
-                repository_id=req.repository_id,
+                repository_id=row_repository_id,
                 repository_name=repo_name,
-                created_at=req.created_at,
+                updated_at=req.updated_at,
                 compliance_status=status,
                 compliance_score=score,
                 latest_analysis=latest_analysis,
@@ -314,6 +432,7 @@ async def get_traceability_matrix(
         gaps_count=gaps_count,
         in_progress_count=in_progress_count,
         pending_count=pending_count,
+        failed_count=failed_count,
         overall_coverage_pct=overall_coverage,
     )
 

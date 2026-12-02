@@ -23,7 +23,7 @@ describe("SEO Configuration & Metadata Tests", () => {
 
   it("generates correct self-referencing canonical for /docs?section=ai-agent", () => {
     const meta = getDocsMetadata("ai-agent");
-    expect(meta.title).toBe("Autonomous LangGraph AI Coding Agent");
+    expect(meta.title).toBe("LangGraph AI Coding Agent");
     expect(meta.alternates?.canonical).toBe("/docs?section=ai-agent");
     expect(meta.robots).toMatchObject({
       index: true,

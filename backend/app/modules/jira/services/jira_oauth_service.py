@@ -356,13 +356,13 @@ async def ensure_active_dynamic_webhook(
         integration.webhook_secret = encrypt_secret(plain_secret)
 
     webhook_url = f"{base}/api/v1/jira/webhook?secret={plain_secret}"
-    jql_filter = build_jira_webhook_jql(integration.default_project_key)
+    jql_filter = build_jira_webhook_jql(None)
 
     try:
         new_wh_id = await client.register_dynamic_webhook(
             webhook_url=webhook_url,
             jql_filter=jql_filter,
-            events=["jira:issue_updated", "jira:issue_deleted"],
+            events=["jira:issue_created", "jira:issue_updated", "jira:issue_deleted"],
         )
         integration.jira_webhook_id = new_wh_id
         integration.webhook_expires_at = now + timedelta(days=_WEBHOOK_TTL_DAYS)

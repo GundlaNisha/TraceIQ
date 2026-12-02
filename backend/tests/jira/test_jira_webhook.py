@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import uuid
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -267,4 +268,149 @@ async def test_get_or_create_webhook_secret_custom_and_rotate():
         )
         assert res_rotated.webhook_secret != "my_pasted_jira_secret_999"
         assert len(res_rotated.webhook_secret) > 20
+
+
+@pytest.mark.asyncio
+async def test_webhook_issue_created_auto_imports_requirement():
+    from app.modules.jira.services.jira_service import handle_jira_webhook
+    from app.modules.repository.models.repo import Repository
+
+    ws_id = uuid.uuid4()
+    repo_id = uuid.uuid4()
+    proj_id = uuid.uuid4()
+    mock_repo = Repository(id=repo_id, user_id="user_test_a", workspace_id=ws_id)
+    integration = JiraIntegration(
+        user_id="user_test_a",
+        workspace_id=ws_id,
+        jira_domain="https://testorg.atlassian.net",
+        jira_email="user@test.com",
+        jira_api_token="token",
+        is_active=True,
+    )
+    created_req = Requirement(
+        id=uuid.uuid4(),
+        user_id="user_test_a",
+        repository_id=repo_id,
+        workspace_id=ws_id,
+        title="[COG-1] Validate Base64",
+        text="Details",
+        version_number=1,
+        jira_issue_key="COG-1",
+    )
+
+    mock_db = AsyncMock()
+    mock_db.add = MagicMock()
+    mock_res = MagicMock()
+    mock_res.scalars.return_value.all.return_value = []
+    mock_db.execute.return_value = mock_res
+
+    mock_client = MagicMock()
+    mock_client.get_issue = AsyncMock(
+        return_value={
+            "id": "10033",
+            "key": "COG-1",
+            "summary": "Validate Base64",
+            "url": "https://testorg.atlassian.net/browse/COG-1",
+            "status": "To Do",
+            "priority": "Medium",
+            "issue_type": "Story",
+            "description_markdown": "Details",
+        }
+    )
+
+    with (
+        patch("app.modules.jira.services.jira_service._resolve_auto_import_target", new_callable=AsyncMock, return_value=(mock_repo, proj_id)),
+        patch("app.modules.jira.services.jira_service.get_active_jira_client", new_callable=AsyncMock, return_value=(mock_client, integration)),
+        patch("app.modules.jira.services.jira_service._upsert_jira_requirement", new_callable=AsyncMock, return_value=created_req),
+    ):
+        res = await handle_jira_webhook(
+            db=mock_db,
+            event_type="jira:issue_created",
+            issue_data={
+                "id": "10033",
+                "key": "COG-1",
+                "fields": {"summary": "Validate Base64", "project": {"key": "COG", "name": "CogniSketch"}},
+            },
+            changelog=None,
+            integration=integration,
+        )
+
+        assert res["success"] is True
+        assert res["action"] == "auto_imported"
+        assert res["matched_requirements"] == 1
+        assert created_req.project_id == proj_id
+        mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_sync_all_auto_imports_new_issues_from_any_space():
+    from app.modules.jira.services.jira_service import sync_all_jira_requirements
+    from app.modules.repository.models.repo import Repository
+
+    ws_id = uuid.uuid4()
+    repo_id = uuid.uuid4()
+    proj_id = uuid.uuid4()
+    mock_repo = Repository(id=repo_id, user_id="user_test_a", workspace_id=ws_id)
+    created_req = Requirement(
+        id=uuid.uuid4(),
+        user_id="user_test_a",
+        repository_id=repo_id,
+        workspace_id=ws_id,
+        title="[COG-2] Health Indicator",
+        text="Body",
+        version_number=1,
+        jira_issue_key="COG-2",
+    )
+
+    mock_db = AsyncMock()
+    mock_db.add = MagicMock()
+    mock_res = MagicMock()
+    mock_res.scalars.return_value.all.return_value = []
+    mock_db.execute.return_value = mock_res
+
+    mock_client = MagicMock()
+    mock_client.search_issues = AsyncMock(
+        return_value={
+            "issues": [
+                {
+                    "id": "10034",
+                    "key": "COG-2",
+                    "summary": "Health Indicator",
+                    "project_key": "COG",
+                    "project_name": "CogniSketch",
+                }
+            ]
+        }
+    )
+    mock_client.get_issues_by_keys = AsyncMock(
+        return_value={
+            "COG-2": {
+                "id": "10034",
+                "key": "COG-2",
+                "summary": "Health Indicator",
+                "url": "https://testorg.atlassian.net/browse/COG-2",
+                "status": "To Do",
+                "priority": "Medium",
+                "issue_type": "Story",
+                "description_markdown": "Body",
+            }
+        }
+    )
+    mock_integ = MagicMock(is_active=True)
+
+    with (
+        patch("app.modules.jira.services.jira_service.get_jira_integration", new_callable=AsyncMock, return_value=mock_integ),
+        patch("app.modules.jira.services.jira_service.get_active_jira_client", new_callable=AsyncMock, return_value=(mock_client, mock_integ)),
+        patch("app.modules.jira.services.jira_service._resolve_auto_import_target", new_callable=AsyncMock, return_value=(mock_repo, proj_id)),
+        patch("app.modules.jira.services.jira_service._upsert_jira_requirement", new_callable=AsyncMock, return_value=created_req),
+        patch("app.core.cache.cache.get", new_callable=AsyncMock, return_value=None),
+        patch("app.core.cache.cache.set", new_callable=AsyncMock, return_value=True),
+    ):
+        res = await sync_all_jira_requirements(db=mock_db, user_id="user_test_a", workspace_id=ws_id, force=True)
+
+        assert res.updated == 1
+        assert res.updated_keys == ["COG-2"]
+        assert "Auto-imported 1 new" in res.message
+        assert created_req.project_id == proj_id
+
 

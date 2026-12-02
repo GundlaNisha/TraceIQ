@@ -792,6 +792,172 @@ async def sync_jira_requirement(
     )
 
 
+async def _resolve_auto_import_target(
+    db: AsyncSession,
+    user_id: str,
+    workspace_id: uuid.UUID | None,
+    jira_project_key: str | None = None,
+    jira_project_name: str | None = None,
+    explicit_repo_id: uuid.UUID | None = None,
+) -> tuple[Repository | None, uuid.UUID | None]:
+    """Resolve the target Repository and optional Project for auto-importing a Jira issue."""
+    from app.modules.project.models import Project, ProjectRepository
+
+    if explicit_repo_id is not None:
+        repo = await db.get(Repository, explicit_repo_id)
+        if not repo:
+            return None, None
+        proj_res = await db.execute(
+            select(ProjectRepository.project_id).where(ProjectRepository.repository_id == repo.id)
+        )
+        return repo, proj_res.scalars().first()
+
+    # 1. Try matching a TraceIQ Project in the workspace by Jira project name or key
+    if workspace_id:
+        candidates = {
+            v.strip().lower()
+            for v in (jira_project_name, jira_project_key)
+            if isinstance(v, str) and v.strip()
+        }
+        if candidates:
+            projs = (
+                await db.execute(select(Project).where(Project.workspace_id == workspace_id))
+            ).scalars().all()
+            matched_proj = next(
+                (
+                    p
+                    for p in projs
+                    if p.name.strip().lower() in candidates or p.slug.strip().lower() in candidates
+                ),
+                None,
+            )
+            if matched_proj:
+                repo_res = await db.execute(
+                    select(Repository)
+                    .join(ProjectRepository, ProjectRepository.repository_id == Repository.id)
+                    .where(ProjectRepository.project_id == matched_proj.id)
+                    .order_by(Repository.created_at)
+                )
+                matched_repo = repo_res.scalars().first()
+                if matched_repo:
+                    return matched_repo, matched_proj.id
+
+        # 2. Fallback to first repository in the workspace
+        ws_repo = (
+            await db.execute(
+                select(Repository)
+                .where(Repository.workspace_id == workspace_id)
+                .order_by(Repository.created_at)
+            )
+        ).scalars().first()
+        if ws_repo:
+            proj_res = await db.execute(
+                select(ProjectRepository.project_id).where(ProjectRepository.repository_id == ws_repo.id)
+            )
+            return ws_repo, proj_res.scalars().first()
+
+    # 3. Personal scope fallback
+    user_repo = (
+        await db.execute(
+            select(Repository)
+            .where(Repository.user_id == user_id)
+            .order_by(Repository.created_at)
+        )
+    ).scalars().first()
+    if user_repo:
+        proj_res = await db.execute(
+            select(ProjectRepository.project_id).where(ProjectRepository.repository_id == user_repo.id)
+        )
+        return user_repo, proj_res.scalars().first()
+
+    return None, None
+
+
+async def _auto_import_missing_jira_issues(
+    db: AsyncSession,
+    client: JiraClient,
+    user_id: str,
+    workspace_id: uuid.UUID | None,
+    existing_keys: set[str],
+    repo_id: uuid.UUID | None = None,
+) -> list[str]:
+    """Fetch recent Jira issues across all spaces and auto-import any not yet in TraceIQ."""
+    try:
+        search_res = await client.search_issues(
+            jql="ORDER BY created DESC",
+            project_key=None,
+            start_at=0,
+            max_results=50,
+        )
+    except (JiraApiError, TypeError) as e:
+        logger.warning(f"Jira auto-import search failed: {e}")
+        return []
+
+    if not isinstance(search_res, dict):
+        return []
+
+    summaries = search_res.get("issues", [])
+    missing = [
+        item
+        for item in summaries
+        if item.get("key") and item["key"] not in existing_keys
+    ]
+    if not missing:
+        return []
+
+    missing_keys = [item["key"] for item in missing]
+    try:
+        detail_map = await client.get_issues_by_keys(missing_keys)
+    except JiraApiError:
+        detail_map = {}
+
+    imported_keys: list[str] = []
+    for item in missing:
+        key = item["key"]
+        repo, project_id = await _resolve_auto_import_target(
+            db,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            jira_project_key=item.get("project_key"),
+            jira_project_name=item.get("project_name"),
+            explicit_repo_id=repo_id,
+        )
+        if not repo:
+            continue
+
+        issue_payload = detail_map.get(key) or {
+            "id": item.get("id", ""),
+            "key": key,
+            "summary": item.get("summary", key),
+            "url": item.get("url", ""),
+            "status": item.get("status"),
+            "priority": item.get("priority"),
+            "issue_type": item.get("issue_type"),
+            "description_markdown": item.get("description_preview") or "",
+        }
+        req = await _upsert_jira_requirement(
+            db=db,
+            user_id=user_id,
+            repo=repo,
+            workspace_id=workspace_id,
+            issue=issue_payload,
+        )
+        if project_id and req.project_id is None:
+            req.project_id = project_id
+        db.add(
+            AuditLog(
+                user_id=str(user_id),
+                action="requirement.auto_import_jira",
+                resource_type="requirement",
+                resource_id=str(req.id),
+            )
+        )
+        existing_keys.add(key)
+        imported_keys.append(key)
+
+    return imported_keys
+
+
 async def sync_all_jira_requirements(
     db: AsyncSession,
     user_id: str,
@@ -799,7 +965,7 @@ async def sync_all_jira_requirements(
     repo_id: uuid.UUID | None = None,
     force: bool = False,
 ) -> "JiraSyncAllResponse":
-    """Batch re-sync all Jira-linked requirements in scope in one upstream query."""
+    """Auto-import new Jira tickets across all spaces and re-sync existing Jira requirements."""
     from app.core.cache import cache
 
     integration = await get_jira_integration(db, user_id, workspace_id)
@@ -832,69 +998,87 @@ async def sync_all_jira_requirements(
         stmt = stmt.where(Requirement.repository_id == repo_id)
 
     reqs = list((await db.execute(stmt)).scalars().all())
-    if not reqs:
+    await cache.set(cooldown_key, True, ttl=10)
+
+    client, _ = await get_active_jira_client(db, user_id, workspace_id)
+    existing_keys = {r.jira_issue_key for r in reqs if r.jira_issue_key}
+
+    imported_keys = await _auto_import_missing_jira_issues(
+        db=db,
+        client=client,
+        user_id=user_id,
+        workspace_id=workspace_id,
+        existing_keys=existing_keys,
+        repo_id=repo_id,
+    )
+
+    if not reqs and not imported_keys:
         return JiraSyncAllResponse(
             checked=0,
             updated=0,
             skipped=False,
-            message="No Jira-linked requirements to sync.",
+            message="No Jira requirements found to sync or import.",
         )
-
-    await cache.set(cooldown_key, True, ttl=10)
-
-    client, _ = await get_active_jira_client(db, user_id, workspace_id)
-    unique_keys = sorted({r.jira_issue_key for r in reqs if r.jira_issue_key})
-    try:
-        upstream_map = await client.get_issues_by_keys(unique_keys)
-    except JiraApiError as e:
-        raise HTTPException(status_code=e.status_code, detail=f"Auto-sync failed: {e.message}") from e
 
     now_naive = datetime.now(UTC).replace(tzinfo=None)
-    updated_keys: list[str] = []
-    for req in reqs:
-        if not req.jira_issue_key or req.jira_issue_key not in upstream_map:
-            continue
-        issue = upstream_map[req.jira_issue_key]
-        jira_title = f"[{issue['key']}] {issue['summary']}".strip()
-        jira_text = issue["description_markdown"].strip()
+    updated_keys: list[str] = list(imported_keys)
+    unique_keys = sorted({r.jira_issue_key for r in reqs if r.jira_issue_key})
+    if unique_keys:
+        try:
+            upstream_map = await client.get_issues_by_keys(unique_keys)
+        except JiraApiError as e:
+            raise HTTPException(status_code=e.status_code, detail=f"Auto-sync failed: {e.message}") from e
 
-        content_changed, any_changed = _apply_jira_issue_update(
-            db,
-            req,
-            new_title=jira_title,
-            new_text=jira_text,
-            new_status=issue.get("status"),
-            new_priority=issue.get("priority"),
-            new_type=issue.get("issue_type"),
-            now_naive=now_naive,
-        )
-        if any_changed:
-            updated_keys.append(req.jira_issue_key)
-            if content_changed:
-                db.add(
-                    AuditLog(
-                        user_id=str(req.user_id or user_id),
-                        action="jira.auto_sync",
-                        resource_type="requirement",
-                        resource_id=str(req.id),
+        for req in reqs:
+            if not req.jira_issue_key or req.jira_issue_key not in upstream_map:
+                continue
+            issue = upstream_map[req.jira_issue_key]
+            jira_title = f"[{issue['key']}] {issue['summary']}".strip()
+            jira_text = issue["description_markdown"].strip()
+
+            content_changed, any_changed = _apply_jira_issue_update(
+                db,
+                req,
+                new_title=jira_title,
+                new_text=jira_text,
+                new_status=issue.get("status"),
+                new_priority=issue.get("priority"),
+                new_type=issue.get("issue_type"),
+                now_naive=now_naive,
+            )
+            if any_changed:
+                updated_keys.append(req.jira_issue_key)
+                if content_changed:
+                    db.add(
+                        AuditLog(
+                            user_id=str(req.user_id or user_id),
+                            action="jira.auto_sync",
+                            resource_type="requirement",
+                            resource_id=str(req.id),
+                        )
                     )
-                )
 
     if updated_keys:
         await db.commit()
     else:
         await db.flush()
 
+    synced_count = len(updated_keys) - len(imported_keys)
+    if imported_keys and synced_count:
+        msg = f"Auto-imported {len(imported_keys)} new and synced {synced_count} updated requirement(s) from Jira."
+    elif imported_keys:
+        msg = f"Auto-imported {len(imported_keys)} new requirement(s) from Jira."
+    elif synced_count:
+        msg = f"Auto-synced {synced_count} updated requirement(s) from Jira."
+    else:
+        msg = "All Jira requirements are up-to-date."
+
     return JiraSyncAllResponse(
-        checked=len(reqs),
+        checked=len(reqs) + len(imported_keys),
         updated=len(updated_keys),
         updated_keys=updated_keys,
         skipped=False,
-        message=(
-            f"Auto-synced {len(updated_keys)} updated requirement(s) from Jira."
-            if updated_keys
-            else "All Jira requirements are up-to-date."
-        ),
+        message=msg,
     )
 
 
@@ -1157,7 +1341,76 @@ async def handle_jira_webhook(
     res = await db.execute(stmt)
     requirements: list[Requirement] = list(res.scalars().all())
 
+    event_lower = event_type.lower()
+
     if not requirements:
+        if integration is not None and "created" in event_lower:
+            fields = issue_data.get("fields") or {}
+            project_obj = fields.get("project") or {}
+            repo, project_id = await _resolve_auto_import_target(
+                db,
+                user_id=actor_user_id or integration.user_id,
+                workspace_id=integration.workspace_id,
+                jira_project_key=project_obj.get("key") if isinstance(project_obj, dict) else None,
+                jira_project_name=project_obj.get("name") if isinstance(project_obj, dict) else None,
+            )
+            if repo:
+                issue_payload: dict[str, Any] | None = None
+                try:
+                    client, _ = await get_active_jira_client(
+                        db,
+                        actor_user_id or integration.user_id,
+                        integration.workspace_id,
+                    )
+                    issue_payload = await client.get_issue(issue_key)
+                except Exception as fetch_err:
+                    logger.debug(f"Webhook auto-import API fetch fallback for {issue_key}: {fetch_err}")
+
+                if issue_payload is None:
+                    from app.integrations.jira.adf_converter import adf_to_markdown
+
+                    status_obj = fields.get("status") or {}
+                    priority_obj = fields.get("priority") or {}
+                    type_obj = fields.get("issuetype") or {}
+                    site_base = normalize_jira_url(integration.jira_domain) if integration.jira_domain else ""
+                    issue_payload = {
+                        "id": str(issue_data.get("id", "")),
+                        "key": issue_key,
+                        "summary": (fields.get("summary") or issue_key).strip(),
+                        "url": f"{site_base}/browse/{issue_key}" if site_base else "",
+                        "status": status_obj.get("name") if isinstance(status_obj, dict) else None,
+                        "priority": priority_obj.get("name") if isinstance(priority_obj, dict) else None,
+                        "issue_type": type_obj.get("name") if isinstance(type_obj, dict) else None,
+                        "description_markdown": adf_to_markdown(fields.get("description")).strip(),
+                    }
+
+                req = await _upsert_jira_requirement(
+                    db=db,
+                    user_id=actor_user_id or integration.user_id,
+                    repo=repo,
+                    workspace_id=integration.workspace_id,
+                    issue=issue_payload,
+                )
+                if project_id and req.project_id is None:
+                    req.project_id = project_id
+                db.add(
+                    AuditLog(
+                        user_id=str(actor_user_id or integration.user_id),
+                        action="requirement.auto_import_jira_webhook",
+                        resource_type="requirement",
+                        resource_id=str(req.id),
+                    )
+                )
+                await db.commit()
+                logger.info(f"Jira webhook: auto-imported {issue_key} into repo {repo.id}.")
+                return {
+                    "success": True,
+                    "issue_key": issue_key,
+                    "matched_requirements": 1,
+                    "updated": True,
+                    "action": "auto_imported",
+                }
+
         logger.debug(f"Jira webhook: no TraceIQ requirements linked to {issue_key}; skipping.")
         return {
             "success": True,
@@ -1165,8 +1418,6 @@ async def handle_jira_webhook(
             "matched_requirements": 0,
             "updated": False,
         }
-
-    event_lower = event_type.lower()
 
     if "deleted" in event_lower:
         # Unlink from TraceIQ requirements

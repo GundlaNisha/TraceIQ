@@ -1,21 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useApiClient } from "@/lib/api/client";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 export function useDashboardSummary() {
   const { fetchApi } = useApiClient();
+  const { activeWorkspaceId } = useWorkspaceStore();
   
   return useQuery({
-    queryKey: ["dashboard", "summary"],
+    queryKey: ["dashboard", "summary", activeWorkspaceId || "personal"],
     queryFn: async () => {
       const res = await fetchApi(`/api/v1/dashboard/summary`);
       if (!res.ok) {
-        // Fallback to empty data if the endpoint doesn't exist yet
-        return {
-          repositories: { total: 0, completed: 0, syncing: 0, failed: 0 },
-          recentJobs: [],
-          recentAnalyses: [],
-          recentPRReviews: [],
-        };
+        throw new Error(`Failed to fetch dashboard summary (${res.status})`);
       }
       return res.json();
     },

@@ -76,12 +76,13 @@ const JOB_TYPE_HREF: Record<string, (id: string) => string> = {
 
 export function DashboardView() {
   const { user } = useUser();
-  const { data: summary, isLoading } = useDashboardSummary();
-  const { data: repos = [] } = useRepositories();
-  const { data: requirements = [] } = useRequirements();
-  const { data: prReviews = [] } = usePRReviews();
+  const { data: summary, isLoading: isLoadingSummary } = useDashboardSummary();
+  const { data: repos = [], isLoading: isLoadingRepos } = useRepositories();
+  const { data: requirements = [], isLoading: isLoadingReqs } = useRequirements();
+  const { data: prReviews = [], isLoading: isLoadingReviews } = usePRReviews();
   const { activeWorkspaceId, activeWorkspaceName } = useWorkspaceStore();
   const { data: wsSummary } = useWorkspaceSummary(activeWorkspaceId || "");
+  const isLoading = isLoadingSummary || isLoadingRepos || isLoadingReqs || isLoadingReviews;
 
   // Time of day greeting
   const hour = new Date().getHours();

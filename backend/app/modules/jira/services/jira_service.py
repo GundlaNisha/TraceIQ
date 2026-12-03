@@ -546,7 +546,8 @@ async def _upsert_jira_requirement(
         existing.jira_issue_type = issue.get("issue_type")
         existing.jira_synced_at = now_naive
 
-        if existing.title != final_title or existing.text != final_text:
+        content_changed = existing.title != final_title or existing.text != final_text
+        if content_changed:
             existing.title = final_title
             existing.text = final_text
             existing.version_number += 1
@@ -560,6 +561,12 @@ async def _upsert_jira_requirement(
             )
         await db.commit()
         await db.refresh(existing)
+        if content_changed:
+            from app.modules.impact.services.analysis_service import enqueue_requirement_impact_analysis
+
+            await enqueue_requirement_impact_analysis(
+                db, str(existing.user_id or user_id), existing.id, existing.repository_id
+            )
         return existing
 
     return await create_requirement(
@@ -1022,6 +1029,7 @@ async def sync_all_jira_requirements(
 
     now_naive = datetime.now(UTC).replace(tzinfo=None)
     updated_keys: list[str] = list(imported_keys)
+    content_changed_reqs: list[Requirement] = []
     unique_keys = sorted({r.jira_issue_key for r in reqs if r.jira_issue_key})
     if unique_keys:
         try:
@@ -1049,6 +1057,7 @@ async def sync_all_jira_requirements(
             if any_changed:
                 updated_keys.append(req.jira_issue_key)
                 if content_changed:
+                    content_changed_reqs.append(req)
                     db.add(
                         AuditLog(
                             user_id=str(req.user_id or user_id),
@@ -1062,6 +1071,17 @@ async def sync_all_jira_requirements(
         await db.commit()
     else:
         await db.flush()
+
+    if content_changed_reqs:
+        from app.modules.impact.services.analysis_service import enqueue_requirement_impact_analysis
+
+        for changed_req in content_changed_reqs:
+            await enqueue_requirement_impact_analysis(
+                db,
+                str(changed_req.user_id or user_id),
+                changed_req.id,
+                changed_req.repository_id,
+            )
 
     synced_count = len(updated_keys) - len(imported_keys)
     if imported_keys and synced_count:
@@ -1492,6 +1512,7 @@ async def handle_jira_webhook(
     drift_detected = False
     now_utc = datetime.now(UTC).replace(tzinfo=None)
     has_explicit_changelog = bool(changelog and changelog.get("items"))
+    content_updated_reqs: list[Requirement] = []
 
     # Auto-resync each linked requirement (metadata + title/description with new RequirementVersion)
     for req in requirements:
@@ -1523,6 +1544,8 @@ async def handle_jira_webhook(
 
         # Log upstream content change as drift while keeping TraceIQ auto-synced
         if "description" in changed_fields or "summary" in changed_fields or content_updated:
+            if content_updated:
+                content_updated_reqs.append(req)
             if audit_user_id:
                 audit = AuditLog(
                     user_id=audit_user_id,
@@ -1549,6 +1572,17 @@ async def handle_jira_webhook(
         )
 
     await db.commit()
+
+    if content_updated_reqs:
+        from app.modules.impact.services.analysis_service import enqueue_requirement_impact_analysis
+
+        for updated_req in content_updated_reqs:
+            await enqueue_requirement_impact_analysis(
+                db,
+                str(updated_req.user_id),
+                updated_req.id,
+                updated_req.repository_id,
+            )
 
     return {
         "success": True,

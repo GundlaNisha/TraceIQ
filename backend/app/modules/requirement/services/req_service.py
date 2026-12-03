@@ -63,6 +63,10 @@ async def create_requirement(
     db.add(audit)
     await db.commit()
     await db.refresh(req)
+
+    from app.modules.impact.services.analysis_service import enqueue_requirement_impact_analysis
+
+    await enqueue_requirement_impact_analysis(db, str(user_id), req.id, repository_id)
     return req
 
 
@@ -144,4 +148,8 @@ async def update_requirement(
     db.add(audit)
     await db.commit()
     await db.refresh(req)
+
+    from app.modules.impact.services.analysis_service import enqueue_requirement_impact_analysis
+
+    await enqueue_requirement_impact_analysis(db, str(req.user_id), req.id, req.repository_id)
     return req

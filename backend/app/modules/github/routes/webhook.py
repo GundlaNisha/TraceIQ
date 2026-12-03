@@ -4,15 +4,16 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.http import read_limited_body
 from app.db.session import get_db
-from app.modules.repository.models.repo import Repository
-from app.modules.review.models.rev_models import PRReview
+from app.modules.repository.models.repo import Repository, SyncStatus
+from app.modules.review.models.rev_models import PRFileDiff, PRReview, PRReviewFinding
 from app.workers.pr_review import run_pr_review
+from app.workers.repo_sync import sync_repository
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +31,38 @@ def verify_signature(payload_body: bytes, signature_header: str, secret: str) ->
     return hmac.compare_digest(expected_signature, signature_header)
 
 
+async def _find_tracked_repository(
+    db: AsyncSession, repo_payload: dict
+) -> Repository | None:
+    repo_url = (repo_payload.get("html_url") or "").rstrip("/")
+    github_repo_id = repo_payload.get("id")
+    filters = []
+    if github_repo_id is not None:
+        filters.append(Repository.github_repository_id == github_repo_id)
+    if repo_url:
+        filters.append(Repository.repo_url == repo_url)
+    if not filters:
+        return None
+    result = await db.execute(select(Repository).where(or_(*filters)).limit(1))
+    return result.scalar_one_or_none()
+
+
+async def _invalidate_repo_caches(repo: Repository) -> None:
+    try:
+        from app.core.cache import cache
+
+        await cache.delete_pattern(f"repo:{repo.id}:detail*")
+        if repo.workspace_id:
+            await cache.invalidate_workspace(repo.workspace_id)
+        if repo.user_id:
+            await cache.invalidate_user(repo.user_id, "dashboard")
+    except Exception:
+        pass
+
+
 @router.post("/webhook")
 async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
-    """
-    Listens to GitHub Webhook events (Pull Requests, etc.)
-    """
+    """Listens to GitHub Webhook events (Pull Requests, Push to default branch, CI)."""
     secret = settings.github_webhook_secret
     if not secret:
         logger.error("GITHUB_WEBHOOK_SECRET is not configured")
@@ -56,7 +84,6 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Invalid webhook JSON") from exc
 
     # CI live-update events: acknowledge so GitHub keeps delivering.
-    # The frontend polls GET /pull-requests/checks (30s stale) for fresh state.
     if event in ("check_run", "check_suite", "workflow_run"):
         action = payload.get("action", "")
         repo_name = (payload.get("repository") or {}).get("full_name", "?")
@@ -71,27 +98,51 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         )
         return {"status": "ok", "ci_conclusion": conclusion}
 
+    if event == "push":
+        if payload.get("deleted"):
+            return {"status": "ok", "action": "ignored_branch_delete"}
+        repo_payload = payload.get("repository") or {}
+        repo = await _find_tracked_repository(db, repo_payload)
+        if repo:
+            default_branch = (
+                repo_payload.get("default_branch") or repo.default_branch or "main"
+            )
+            if payload.get("ref") == f"refs/heads/{default_branch}":
+                if repo.sync_status != SyncStatus.syncing:
+                    repo.sync_status = SyncStatus.pending
+                    await db.commit()
+                    sync_repository.delay(str(repo.id), str(repo.user_id))
+                    await _invalidate_repo_caches(repo)
+                    logger.info(
+                        f"Triggered autonomous re-index for {repo.name} on push to {default_branch}"
+                    )
+                    return {
+                        "status": "ok",
+                        "action": "repo_reindex_queued",
+                        "repository_id": str(repo.id),
+                    }
+                return {"status": "ok", "action": "already_syncing"}
+        return {"status": "ok"}
+
     if event == "pull_request":
         action = payload.get("action")
-        # Process 'opened' or 'synchronize' (new commits pushed to PR)
-        if action in ["opened", "synchronize"]:
-            pull_request = payload.get("pull_request", {})
+        if action in ("opened", "reopened", "synchronize"):
+            pull_request = payload.get("pull_request") or {}
             pr_number = pull_request.get("number")
             pr_title = pull_request.get("title", "")
             pr_html_url = pull_request.get("html_url", "")
             pr_body = pull_request.get("body", "") or ""
             head_ref = (pull_request.get("head") or {}).get("ref", "")
-            repo_url = payload.get("repository", {}).get("html_url")
+            repo_payload = payload.get("repository") or {}
 
-            if pr_number and repo_url:
-                result = await db.execute(
-                    select(Repository).where(Repository.repo_url == repo_url)
-                )
-                repo = result.scalar_one_or_none()
+            if pr_number and repo_payload:
+                repo = await _find_tracked_repository(db, repo_payload)
 
                 if repo:
                     if repo.auto_review_prs is not False:
-                        from app.modules.review.services.pr_matcher import resolve_requirement_for_pr
+                        from app.modules.review.services.pr_matcher import (
+                            resolve_requirement_for_pr,
+                        )
 
                         matched_req, method = await resolve_requirement_for_pr(
                             db=db,
@@ -104,40 +155,72 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                         )
                         resolved_req_id = matched_req.id if matched_req else None
 
-                        logger.info(
-                            f"Triggering automated AI review for PR #{pr_number} in {repo_url} "
-                            f"(requirement: {resolved_req_id}, resolved via: {method})"
+                        existing_res = await db.execute(
+                            select(PRReview)
+                            .where(
+                                PRReview.repository_id == repo.id,
+                                PRReview.pr_number == pr_number,
+                            )
+                            .order_by(PRReview.created_at.desc())
+                            .limit(1)
                         )
-                        pr_review = PRReview(
-                            repository_id=repo.id,
-                            user_id=repo.user_id,
-                            pr_number=pr_number,
-                            pr_title=pr_title,
-                            pr_html_url=pr_html_url,
-                            requirement_id=resolved_req_id,
-                            status="queued",
-                        )
-                        db.add(pr_review)
+                        pr_review = existing_res.scalar_one_or_none()
+
+                        if pr_review and pr_review.status in ("queued", "running"):
+                            pr_review.pr_title = pr_title or pr_review.pr_title
+                            if resolved_req_id:
+                                pr_review.requirement_id = resolved_req_id
+                            await db.commit()
+                            return {
+                                "status": "ok",
+                                "action": "review_already_in_progress",
+                                "pr_review_id": str(pr_review.id),
+                            }
+
+                        if pr_review:
+                            await db.execute(
+                                delete(PRReviewFinding).where(
+                                    PRReviewFinding.pr_review_id == pr_review.id
+                                )
+                            )
+                            await db.execute(
+                                delete(PRFileDiff).where(
+                                    PRFileDiff.pr_review_id == pr_review.id
+                                )
+                            )
+                            pr_review.pr_title = pr_title or pr_review.pr_title
+                            pr_review.pr_html_url = pr_html_url or pr_review.pr_html_url
+                            pr_review.requirement_id = resolved_req_id
+                            pr_review.status = "queued"
+                            pr_review.summary = None
+                            pr_review.code_suggestions = []
+                        else:
+                            pr_review = PRReview(
+                                repository_id=repo.id,
+                                user_id=repo.user_id,
+                                pr_number=pr_number,
+                                pr_title=pr_title,
+                                pr_html_url=pr_html_url,
+                                requirement_id=resolved_req_id,
+                                status="queued",
+                            )
+                            db.add(pr_review)
+
                         await db.commit()
                         await db.refresh(pr_review)
                         run_pr_review.delay(str(pr_review.id))
-
-                        try:
-                            from app.core.cache import cache
-                            await cache.delete_pattern(f"repo:{repo.id}:detail*")
-                            if repo.workspace_id:
-                                await cache.invalidate_workspace(repo.workspace_id)
-                            if repo.user_id:
-                                await cache.invalidate_user(repo.user_id, "dashboard")
-                        except Exception:
-                            pass
+                        await _invalidate_repo_caches(repo)
+                        logger.info(
+                            f"Triggered automated AI review ({action}) for PR #{pr_number} "
+                            f"(requirement: {resolved_req_id}, resolved via: {method})"
+                        )
                     else:
                         logger.info(
                             f"Auto-review disabled for {repo.name}. Skipping automatic trigger for PR #{pr_number}."
                         )
                 else:
                     logger.warning(
-                        f"Webhook received for untracked repository: {repo_url}"
+                        f"Webhook received for untracked repository: {repo_payload.get('html_url') or repo_payload.get('full_name')}"
                     )
 
     return {"status": "ok"}

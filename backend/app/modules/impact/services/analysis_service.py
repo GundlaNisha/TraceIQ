@@ -11,9 +11,13 @@ from app.modules.audit.models.audit import AuditLog
 from app.modules.impact.models.impact import AnalysisJob, JobStatus
 from app.modules.requirement.models.req import Requirement
 from app.modules.project.models import ProjectRequirementRepository
-from app.modules.repository.models.repo import Repository
+from app.modules.repository.models.repo import Repository, SyncStatus
 from app.modules.workspace.models.workspace import WorkspaceMember, WorkspaceRole
 from app.workers.impact_analysis import run_impact_analysis
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -113,3 +117,35 @@ async def trigger_requirement_analysis(
         await db.commit()
         raise HTTPException(status_code=503, detail="Impact analysis could not be queued") from exc
     return AnalysisSubmission(job=job, created=True)
+
+
+async def enqueue_requirement_impact_analysis(
+    db: AsyncSession,
+    user_id: str,
+    requirement_id: uuid.UUID,
+    repository_id: uuid.UUID | None = None,
+) -> AnalysisSubmission | None:
+    """Best-effort autonomous trigger for requirement impact analysis.
+
+    Runs only when the target repository has completed indexing, and never
+    raises on transient queue/authorization errors so callers (requirement
+    create/update, Jira import/webhooks) remain resilient.
+    """
+    try:
+        req = await db.get(Requirement, requirement_id)
+        if req is None:
+            return None
+        target_repo_id = repository_id or req.repository_id
+        repo = await db.get(Repository, target_repo_id)
+        if repo is None or repo.sync_status != SyncStatus.completed:
+            return None
+        return await trigger_requirement_analysis(
+            db, user_id, requirement_id, repository_id=target_repo_id
+        )
+    except Exception as exc:
+        logger.warning(
+            "Autonomous impact analysis trigger skipped for requirement %s: %s",
+            requirement_id,
+            exc,
+        )
+        return None

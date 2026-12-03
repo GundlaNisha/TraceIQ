@@ -11,6 +11,9 @@ from sqlalchemy import func, select
 from app.db.session import AsyncSessionLocal
 from app.modules.agent.graphs.state import AgentState
 from app.modules.agent.tools.codebase_tools import (
+    list_repository_files_fn,
+    read_mentioned_files_fn,
+    read_repo_overview_fn,
     read_source_file_snippet_fn,
     search_code_symbols_fn,
     semantic_code_search_fn,
@@ -120,6 +123,8 @@ async def _determine_user_intent(
     lower = last_human_text.lower().strip()
     if any(k in lower for k in ("open pr", "open pull request", "list pr", "list pull request", "show pr", "show pull request")):
         return "list_prs"
+    if any(k in lower for k in ("what is this project", "project about", "about this project", "about the project", "readme", "summarize the repo", "explain this repo", "project overview")):
+        return "chat"
     if "requirement" in lower and any(k in lower for k in ("review", "analy", "assess", "acceptance criteria")):
         return "requirement_analysis"
     # Verification of implementation status beats generic review/explore keywords
@@ -619,7 +624,7 @@ async def code_explorer_node(state: AgentState) -> dict[str, Any]:
         if not isinstance(impact_data, dict):
             impact_data = {"risk_level": "low", "impacted_files_count": 0}
 
-    # 7. Format explanation message
+    # 7. Format explanation message (synthesized via LLM when available, deterministic fallback otherwise)
     sp_lines = []
     for idx, sp in enumerate(starting_points, start=1):
         sp_lines.append(
@@ -628,7 +633,7 @@ async def code_explorer_node(state: AgentState) -> dict[str, Any]:
         )
 
     formatted_points = "\n".join(sp_lines)
-    summary_text = (
+    fallback_summary = (
         f"### 📍 Suggested Starting Points (`{repo_name}`)\n\n"
         f"I analyzed the indexed codebase against your requirement and identified the following candidate starting points:\n\n"
         f"{formatted_points}\n\n"
@@ -637,6 +642,64 @@ async def code_explorer_node(state: AgentState) -> dict[str, Any]:
         f"---\n"
         f"These are ranked candidates grounded in the indexed repository. You can ask me to inspect a file, check a requirement, or run a PR review next."
     )
+
+    user_question = ""
+    for msg in reversed(state.get("messages", [])):
+        if isinstance(msg, HumanMessage) or getattr(msg, "type", "") == "human":
+            user_question = str(msg.content).strip()
+            break
+
+    summary_text = fallback_summary
+    if user_question:
+        try:
+            top_snippets: list[str] = []
+            for sp in starting_points[:2]:
+                fpath = sp.get("file_path")
+                if fpath and fpath != "unknown":
+                    snip = await read_source_file_snippet_fn(repository_id, fpath)
+                    if snip.get("snippet") and not str(snip["snippet"]).startswith("# File "):
+                        top_snippets.append(f"### File: `{fpath}`\n```\n{snip['snippet'][:1200]}\n```")
+
+            repo_files = await list_repository_files_fn(repository_id, limit=50)
+            impacted_list = impact_data.get("impacted_files") or []
+            impacted_str = ", ".join(str(f) for f in impacted_list[:15]) if impacted_list else "None detected"
+
+            explore_prompt = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are TraceIQ Senior Code Intelligence Assistant.\n"
+                        "Answer the user's specific question directly using ONLY the grounded repository data below.\n"
+                        "- If they ask about blast radius / downstream dependencies, list the exact risk level, affected file count, and impacted files.\n"
+                        "- If they ask about missing unit tests / coverage gaps, inspect the repository file tree to see which test files exist vs. which affected modules lack tests.\n"
+                        "- If they ask where to start, present the starting points clearly with file paths and line ranges.\n"
+                        "- Never invent files or symbols not present in the context."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Repository: {repo_name}\n"
+                        f"User question: {user_question}\n\n"
+                        f"Candidate Starting Points:\n{formatted_points}\n\n"
+                        f"Blast Radius: risk={str(impact_data.get('risk_level', 'low')).upper()}, "
+                        f"count={impact_data.get('impacted_files_count', 0)}, impacted_files=[{impacted_str}]\n\n"
+                        f"Indexed Files ({len(repo_files)}): {', '.join(repo_files[:40])}\n\n"
+                        + ("\n\n".join(top_snippets) if top_snippets else "")
+                        + (f"\n\nPR Diff:\n```diff\n{_diff_text[:2000]}\n```" if _diff_text else "")
+                    ),
+                },
+            ]
+            synthesized = await ai_router.chat_complete_with_usage(
+                explore_prompt,
+                temperature=0.2,
+                max_tokens=1200,
+                usage_context=_agent_usage_context(state, "agent_explore"),
+            )
+            if synthesized and synthesized.strip():
+                summary_text = synthesized.strip()
+        except Exception as synth_err:
+            logger.debug(f"code_explorer_node LLM synthesis fallback used: {synth_err}")
 
     return {
         "starting_points": starting_points,
@@ -1100,11 +1163,40 @@ async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
     if not last_human_text:
         last_human_text = "Hello! What can you do?"
 
-    # 2. Gather relevant code snippets & symbols if repository is bound
+    # 2. Gather relevant code snippets, file tree, README, diffs & central docs if repository is bound
     code_context_parts = []
     if repository_id:
         try:
-            symbols = await search_code_symbols_fn(repository_id, last_human_text, limit=4)
+            known_files = await list_repository_files_fn(repository_id, limit=80)
+            if known_files:
+                code_context_parts.append(
+                    f"### Repository File Tree ({len(known_files)} indexed files):\n"
+                    + "\n".join(f"- `{f}`" for f in known_files[:60])
+                )
+
+            mentioned_snippets = await read_mentioned_files_fn(
+                repository_id, last_human_text, known_files=known_files
+            )
+            for ms in mentioned_snippets:
+                code_context_parts.append(
+                    f"### File Content (`{ms['file_path']}` L{ms.get('start_line', 1)}-{ms.get('end_line', '')}):\n"
+                    f"```\n{ms['snippet'][:2500]}\n```"
+                )
+
+            lower_q = last_human_text.lower()
+            wants_overview = any(
+                k in lower_q
+                for k in ("about", "readme", "overview", "purpose", "what does", "explain this repo", "stack", "summary")
+            )
+            if wants_overview or not mentioned_snippets:
+                overview_docs = await read_repo_overview_fn(repository_id, known_files=known_files)
+                for od in overview_docs:
+                    if not any(ms["file_path"] == od["file_path"] for ms in mentioned_snippets):
+                        code_context_parts.append(
+                            f"### Project Documentation (`{od['file_path']}`):\n```\n{od['snippet'][:2000]}\n```"
+                        )
+
+            symbols = await search_code_symbols_fn(repository_id, last_human_text, limit=6)
             if symbols:
                 sym_texts = [
                     f"- `{s['file_path']}`: {s['symbol_type']} **{s['symbol_name']}** (L{s['start_line']}-{s['end_line']})"
@@ -1115,17 +1207,29 @@ async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
             chunks = await semantic_code_search_fn(
                 repository_id,
                 last_human_text,
-                top_k=3,
+                top_k=5,
                 usage_context=_agent_usage_context(
                     state, "retrieval", operation="embedding", dedupe=False
                 ),
             )
             if chunks:
                 chunk_texts = [
-                    f"```\n# File: {c.get('file_path')}\n{c.get('content', '')[:400]}\n```"
+                    f"```\n# File: {c.get('file_path')}\n{c.get('content', '')[:1000]}\n```"
                     for c in chunks
                 ]
                 code_context_parts.append("### Relevant Code Chunks:\n" + "\n".join(chunk_texts))
+
+            try:
+                from app.modules.project.document_context import load_project_document_context
+
+                async with AsyncSessionLocal() as _doc_s:
+                    proj_docs = await load_project_document_context(
+                        _doc_s, uuid.UUID(str(repository_id)), max_chars=4000
+                    )
+                if proj_docs:
+                    code_context_parts.append(f"### Central Project Documents:\n{proj_docs}")
+            except Exception:
+                pass
 
             if not symbols and not chunks:
                 from app.modules.indexing.models.index_models import RepositoryFile
@@ -1190,6 +1294,12 @@ async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
         context_blocks.append(f"=== LINKED REQUIREMENT ===\n{req_context_str}")
     if entity_context:
         context_blocks.append(f"=== TAGGED CONTEXT (@mentions) ===\n{entity_context}")
+    diff_text = (state.get("diff_text") or "").strip()
+    if diff_text:
+        context_blocks.append(f"=== PR / CODE DIFF ===\n```diff\n{diff_text[:3000]}\n```")
+    impact_summary = state.get("impact_summary")
+    if impact_summary:
+        context_blocks.append(f"=== IMPACT SUMMARY ===\n{impact_summary}")
     if code_context_parts:
         context_blocks.append("=== CODEBASE CONTEXT ===\n" + "\n\n".join(code_context_parts))
 

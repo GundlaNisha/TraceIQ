@@ -145,3 +145,95 @@ async def read_source_file_snippet_fn(
         "end_line": actual_end,
         "snippet": combined[:4000],  # safeguard payload size
     }
+
+
+async def list_repository_files_fn(
+    repository_id: str | None,
+    limit: int = 80,
+    db: AsyncSession | None = None,
+) -> list[str]:
+    """List indexed file paths for a repository."""
+    if not repository_id:
+        return []
+    try:
+        repo_uuid = uuid.UUID(repository_id)
+    except ValueError:
+        return []
+
+    stmt = (
+        select(RepositoryFile.file_path)
+        .where(RepositoryFile.repository_id == repo_uuid)
+        .order_by(RepositoryFile.file_path.asc())
+        .limit(limit)
+    )
+    if db is None:
+        async with AsyncSessionLocal() as session:
+            return list((await session.execute(stmt)).scalars().all())
+    return list((await db.execute(stmt)).scalars().all())
+
+
+_OVERVIEW_PRIORITY_FILES = (
+    "README.md",
+    "readme.md",
+    "HOW_IT_WORKS.md",
+    "package.json",
+    "pyproject.toml",
+)
+
+
+async def read_repo_overview_fn(
+    repository_id: str,
+    known_files: list[str] | None = None,
+    db: AsyncSession | None = None,
+) -> list[dict[str, Any]]:
+    """Read README / overview / manifest files from the indexed repository."""
+    files = known_files if known_files is not None else await list_repository_files_fn(repository_id, db=db)
+    if not files:
+        return []
+
+    lower_map = {f.lower(): f for f in files}
+    targets: list[str] = []
+    for candidate in _OVERVIEW_PRIORITY_FILES:
+        match = lower_map.get(candidate.lower())
+        if match and match not in targets:
+            targets.append(match)
+        if len(targets) >= 2:
+            break
+
+    snippets: list[dict[str, Any]] = []
+    for path in targets:
+        res = await read_source_file_snippet_fn(repository_id, path, db=db)
+        if res.get("snippet") and not str(res["snippet"]).startswith("# File "):
+            snippets.append(res)
+    return snippets
+
+
+async def read_mentioned_files_fn(
+    repository_id: str,
+    query_text: str,
+    known_files: list[str] | None = None,
+    max_files: int = 3,
+    db: AsyncSession | None = None,
+) -> list[dict[str, Any]]:
+    """Read full snippets for any indexed file paths (or basenames) mentioned in query_text."""
+    if not query_text or not repository_id:
+        return []
+    files = known_files if known_files is not None else await list_repository_files_fn(repository_id, db=db)
+    if not files:
+        return []
+
+    lower_query = query_text.lower()
+    matched: list[str] = []
+    for fpath in files:
+        fname = fpath.rsplit("/", 1)[-1].lower()
+        if fpath.lower() in lower_query or (len(fname) >= 4 and fname in lower_query):
+            matched.append(fpath)
+            if len(matched) >= max_files:
+                break
+
+    snippets: list[dict[str, Any]] = []
+    for path in matched:
+        res = await read_source_file_snippet_fn(repository_id, path, db=db)
+        if res.get("snippet") and not str(res["snippet"]).startswith("# File "):
+            snippets.append(res)
+    return snippets

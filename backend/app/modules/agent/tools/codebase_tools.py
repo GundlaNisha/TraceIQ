@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import AsyncSessionLocal
 from app.modules.indexing.models.index_models import CodeChunk, CodeSymbol, RepositoryFile
 from app.modules.retrieval.services.semantic import hybrid_code_search
+from app.modules.usage.services.recorder import UsageContext
 
 
 async def search_code_symbols_fn(
@@ -56,6 +57,7 @@ async def semantic_code_search_fn(
     query: str,
     top_k: int = 8,
     db: AsyncSession | None = None,
+    usage_context: UsageContext | None = None,
 ) -> list[dict[str, Any]]:
     """Perform hybrid vector + keyword semantic search across indexed code chunks."""
     if not repository_id:
@@ -67,9 +69,21 @@ async def semantic_code_search_fn(
 
     if db is None:
         async with AsyncSessionLocal() as session:
-            results = await hybrid_code_search(session, query, repo_uuid, top_k=top_k)
+            results = await hybrid_code_search(
+                session,
+                query,
+                repo_uuid,
+                top_k=top_k,
+                usage_context=usage_context,
+            )
     else:
-        results = await hybrid_code_search(db, query, repo_uuid, top_k=top_k)
+        results = await hybrid_code_search(
+            db,
+            query,
+            repo_uuid,
+            top_k=top_k,
+            usage_context=usage_context,
+        )
     return results
 
 

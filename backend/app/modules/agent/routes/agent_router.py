@@ -725,6 +725,7 @@ async def post_agent_message(
         "messages": langchain_messages,
         "session_id": str(session.id),
         "user_id": str(current_user.id),
+        "usage_run_id": uuid.uuid4().hex,
         "workspace_id": str(session.workspace_id) if session.workspace_id else "",
         "repository_id": str(session.repository_id) if session.repository_id else None,
         "requirement_id": str(session.requirement_id) if session.requirement_id else None,

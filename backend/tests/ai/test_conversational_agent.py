@@ -3,7 +3,6 @@ from langchain_core.messages import HumanMessage, AIMessage
 from app.modules.agent.graphs.nodes import (
     supervisor_node,
     conversational_chat_node,
-    _determine_user_intent,
 )
 from app.modules.agent.graphs.state import AgentState
 
@@ -13,6 +12,9 @@ async def test_supervisor_routes_to_conversational_chat(monkeypatch):
     """Verify follow-up and conversational prompts route to conversational_chat."""
     class DummyRouter:
         async def chat_complete(self, messages, **kwargs):
+            return "chat"
+
+        async def chat_complete_with_usage(self, messages, **kwargs):
             return "chat"
 
     import app.modules.agent.graphs.nodes as nodes_mod
@@ -54,6 +56,10 @@ async def test_conversational_chat_node_generates_ai_response(monkeypatch):
 
     class DummyRouter:
         async def chat_complete(self, messages, **kwargs):
+            received_messages.extend(messages)
+            return "Line 40 defines the primary validation interceptor which executes before line 12."
+
+        async def chat_complete_with_usage(self, messages, **kwargs):
             received_messages.extend(messages)
             return "Line 40 defines the primary validation interceptor which executes before line 12."
 

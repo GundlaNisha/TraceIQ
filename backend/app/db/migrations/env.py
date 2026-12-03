@@ -35,6 +35,7 @@ import app.modules.project.models  # noqa: F401
 import app.modules.jira.models.jira_integration  # noqa: F401
 import app.modules.agent.models.agent_models  # noqa: F401
 import app.modules.mcp.models.oauth  # noqa: F401
+import app.modules.usage.models.usage  # noqa: F401
 
 target_metadata = Base.metadata
 

@@ -348,3 +348,67 @@ export interface JiraWebhookTestResponse {
   matched_requirements: number;
 }
 
+// ---------------------------------------------------------------------------
+// AI Usage & Cost Tracking
+// ---------------------------------------------------------------------------
+
+export interface UsageTotals {
+  calls: number;
+  successful_calls: number;
+  failed_calls: number;
+  cache_hits: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost: string;
+  unpriced_calls: number;
+}
+
+export interface UsageModelBreakdown {
+  provider: string;
+  model: string;
+  calls: number;
+  failed_calls: number;
+  cache_hits: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost: string;
+  unpriced_calls: number;
+}
+
+export interface UsageGroup {
+  service: string;
+  label: string;
+  calls: number;
+  failed_calls: number;
+  cache_hits: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost: string;
+  unpriced_calls: number;
+  models: UsageModelBreakdown[];
+}
+
+export interface UsageRequirementBreakdown {
+  requirement_id: string;
+  repository_id: string | null;
+  title: string;
+  repository_name: string | null;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost: string;
+  unpriced_calls: number;
+}
+
+export interface UsageSummaryResponse {
+  tracking_since: string | null;
+  currency: string;
+  totals: UsageTotals;
+  groups: UsageGroup[];
+  by_requirement: UsageRequirementBreakdown[];
+}
+

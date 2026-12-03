@@ -7,7 +7,7 @@ from app.ai.router.dispatcher import dispatch_impact_analysis
 
 
 @pytest.mark.asyncio
-@patch("app.ai.router.dispatcher._adapter.complete")
+@patch("app.ai.router.dispatcher._adapter.complete_with_usage")
 async def test_dispatch_impact_analysis(mock_complete):
     # Setup mock to return a pydantic model directly, since LiteLLMAdapter.complete
     # normally parses the LLM output into the requested Pydantic model type.
@@ -62,7 +62,7 @@ from app.ai.router.dispatcher import dispatch_pr_review
 
 
 @pytest.mark.asyncio
-@patch("app.ai.router.dispatcher._adapter.complete")
+@patch("app.ai.router.dispatcher._adapter.complete_with_usage")
 async def test_dispatch_pr_review(mock_complete):
     mock_result = PRReviewOutput(
         summary="PR implements requirement with minor missing test.",

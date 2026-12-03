@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     embedding_model: str = ""
     embedding_dimensions: int = 384
 
+    # AI usage & cost tracking
+    ai_usage_tracking_enabled: bool = True
+    # JSON map: {"provider/model": {"input_per_1m": 0.15, "output_per_1m": 0.75}}
+    ai_price_overrides: str = ""
+
     # Auth
     clerk_secret_key: str = ""
     clerk_publishable_key: str = ""

@@ -1,6 +1,5 @@
-import asyncio
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import BaseModel
 
@@ -42,6 +41,14 @@ def mock_router():
     # Mock client
     router.client = MagicMock()
     router.client.chat.completions.create = AsyncMock()
+
+    async def _create_with_completion(**kwargs):
+        result = await router.client.chat.completions.create(**kwargs)
+        return result, None
+
+    router.client.chat.completions.create_with_completion = AsyncMock(
+        side_effect=_create_with_completion
+    )
     return router
 
 
@@ -86,18 +93,18 @@ async def test_round_robin_load_balancing(mock_router):
     assert res1.summary == "Success"
 
     # Call 2 -> OpenCode Zen
-    res2 = await mock_router.complete("sys", "user", DummyOutput)
+    await mock_router.complete("sys", "user", DummyOutput)
     call_args2 = mock_router.client.chat.completions.create.call_args[1]
     assert call_args2["model"] == "openai/zen-v1"
     assert call_args2["api_base"] == "https://opencode.ai/zen/v1"
 
     # Call 3 -> Groq
-    res3 = await mock_router.complete("sys", "user", DummyOutput)
+    await mock_router.complete("sys", "user", DummyOutput)
     call_args3 = mock_router.client.chat.completions.create.call_args[1]
     assert call_args3["model"] == "groq/llama-3.3-70b-versatile"
 
     # Call 4 -> Wraps back to Gemini
-    res4 = await mock_router.complete("sys", "user", DummyOutput)
+    await mock_router.complete("sys", "user", DummyOutput)
     call_args4 = mock_router.client.chat.completions.create.call_args[1]
     assert call_args4["model"] == "gemini/gemini-2.5-flash"
 

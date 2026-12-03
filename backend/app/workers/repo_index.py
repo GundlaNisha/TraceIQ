@@ -24,6 +24,7 @@ from app.modules.indexing.services.chunker import chunk_file
 from app.modules.indexing.services.embedder import async_embed_chunks_batched
 from app.modules.indexing.services.parsers import parse_file_symbols_and_imports
 from app.modules.repository.models.repo import Repository, RepositorySnapshot
+from app.modules.usage.services.recorder import UsageContext
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,22 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
         if not snapshot:
             logger.error(f"Snapshot {snapshot_id} not found — aborting index.")
             return
+
+        repo_result = await session.execute(
+            select(Repository).where(Repository.id == repo_uuid)
+        )
+        repository = repo_result.scalar_one_or_none()
+        usage_context = UsageContext(
+            service="repo_indexing",
+            operation="embedding",
+            workspace_id=repository.workspace_id if repository else None,
+            user_id=repository.user_id if repository else None,
+            repository_id=repo_uuid,
+            source_type="repository",
+            source_id=str(repo_uuid),
+            call_id=f"{snap_uuid}:embedding",
+            session=session,
+        )
 
         # Update status to syncing
         await session.execute(
@@ -334,7 +351,9 @@ async def _async_index_repository(repository_id: str, snapshot_id: str):
                     f"Generating vector embeddings for {len(all_chunk_texts)} chunks..."
                 )
                 embeddings = await async_embed_chunks_batched(
-                    all_chunk_texts, batch_size=64
+                    all_chunk_texts,
+                    batch_size=64,
+                    usage_context=usage_context,
                 )
 
                 # 8. Bulk Insert Chunks and Embeddings

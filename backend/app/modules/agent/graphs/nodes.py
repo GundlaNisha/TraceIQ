@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from typing import Any, Optional
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.types import interrupt
@@ -25,8 +26,39 @@ from app.modules.agent.tools.review_tools import (
 )
 
 from app.ai.providers.multi_provider import ai_router
+from app.modules.usage.services.recorder import UsageContext
 
 logger = logging.getLogger(__name__)
+
+
+def _optional_uuid(value: Any) -> uuid.UUID | None:
+    if not value:
+        return None
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
+def _agent_usage_context(
+    state: AgentState,
+    service: str,
+    operation: str = "chat_completion",
+    dedupe: bool = True,
+) -> UsageContext:
+    """Build attribution metadata for an agent AI call."""
+    run_id = state.get("usage_run_id") or state.get("session_id") or "unknown"
+    return UsageContext(
+        service=service,
+        operation=operation,
+        workspace_id=_optional_uuid(state.get("workspace_id")),
+        user_id=state.get("user_id"),
+        repository_id=_optional_uuid(state.get("repository_id")),
+        requirement_id=_optional_uuid(state.get("requirement_id")),
+        source_type="agent_session",
+        source_id=state.get("session_id"),
+        call_id=f"{run_id}:{service}" if dedupe else None,
+    )
 
 
 def _extract_intent_from_text(text: str) -> str:
@@ -76,7 +108,11 @@ _REVIEW_KEYWORDS = (
 )
 
 
-async def _determine_user_intent(last_human_text: str, current_phase: str) -> str:
+async def _determine_user_intent(
+    last_human_text: str,
+    current_phase: str,
+    usage_context: UsageContext | None = None,
+) -> str:
     """Classifies user intent using MultiProviderRouter with fast fallback heuristics."""
     if not last_human_text or not last_human_text.strip():
         return "chat"
@@ -124,7 +160,12 @@ async def _determine_user_intent(last_human_text: str, current_phase: str) -> st
             },
             {"role": "user", "content": last_human_text},
         ]
-        decision = await ai_router.chat_complete(classification_prompt, temperature=0.0, max_tokens=15)
+        decision = await ai_router.chat_complete_with_usage(
+            classification_prompt,
+            temperature=0.0,
+            max_tokens=15,
+            usage_context=usage_context,
+        )
         decision_clean = decision.strip().lower()
         if "list_prs" in decision_clean:
             return "list_prs"
@@ -158,7 +199,13 @@ async def supervisor_node(state: AgentState) -> dict[str, Any]:
             last_human_text = str(msg.content)
             break
 
-    intent = await _determine_user_intent(last_human_text, current_phase)
+    intent = await _determine_user_intent(
+        last_human_text,
+        current_phase,
+        usage_context=_agent_usage_context(
+            state, "agent_classification", operation="chat_completion"
+        ),
+    )
 
     if intent == "explore":
         return {
@@ -499,6 +546,9 @@ async def code_explorer_node(state: AgentState) -> dict[str, Any]:
         repository_id=repository_id,
         query=query_text,
         top_k=5,
+        usage_context=_agent_usage_context(
+            state, "retrieval", operation="embedding", dedupe=False
+        ),
     )
 
     # 5. Formulate suggested starting points from REAL results only
@@ -637,7 +687,14 @@ async def verify_implementation_node(state: AgentState) -> dict[str, Any]:
                 break
 
     symbols_found = await search_code_symbols_fn(repository_id, query_text or "handler service", limit=10)
-    semantic_chunks = await semantic_code_search_fn(repository_id, query_text or "handler service", top_k=6)
+    semantic_chunks = await semantic_code_search_fn(
+        repository_id,
+        query_text or "handler service",
+        top_k=6,
+        usage_context=_agent_usage_context(
+            state, "retrieval", operation="embedding", dedupe=False
+        ),
+    )
 
     evidence_lines = []
     for item in (symbols_found or [])[:8]:
@@ -671,7 +728,12 @@ async def verify_implementation_node(state: AgentState) -> dict[str, Any]:
                 f"Code evidence from index:\n{evidence_md}"
             )},
         ]
-        _out = await ai_router.chat_complete(_prompt, temperature=0.2, max_tokens=1200)
+        _out = await ai_router.chat_complete_with_usage(
+            _prompt,
+            temperature=0.2,
+            max_tokens=1200,
+            usage_context=_agent_usage_context(state, "agent_verify"),
+        )
         if _out and len(_out.strip()) > 40:
             verdict_md = _out.strip()
     except Exception as e:
@@ -950,7 +1012,12 @@ async def pr_drafter_node(state: AgentState) -> dict[str, Any]:
                 f"Standards findings: {len(review_findings)}, test gaps: {len(test_gaps)}."
             )},
         ]
-        _llm_md = await ai_router.chat_complete(_draft_prompt, temperature=0.3, max_tokens=1200)
+        _llm_md = await ai_router.chat_complete_with_usage(
+            _draft_prompt,
+            temperature=0.3,
+            max_tokens=1200,
+            usage_context=_agent_usage_context(state, "agent_draft"),
+        )
         if _llm_md and len(_llm_md.strip()) > 40:
             pr_markdown = (
                 f"## 📌 Linked Requirement\n**Jira / Requirement ID:** `{requirement_id}`\n\n"
@@ -1045,7 +1112,14 @@ async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
                 ]
                 code_context_parts.append("### Code AST Symbols:\n" + "\n".join(sym_texts))
 
-            chunks = await semantic_code_search_fn(repository_id, last_human_text, top_k=3)
+            chunks = await semantic_code_search_fn(
+                repository_id,
+                last_human_text,
+                top_k=3,
+                usage_context=_agent_usage_context(
+                    state, "retrieval", operation="embedding", dedupe=False
+                ),
+            )
             if chunks:
                 chunk_texts = [
                     f"```\n# File: {c.get('file_path')}\n{c.get('content', '')[:400]}\n```"
@@ -1130,7 +1204,12 @@ async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
 
     # 6. Dispatch through MultiProviderRouter (with Gemini, OpenCode Zen, and Groq failover!)
     try:
-        response_text = await ai_router.chat_complete(llm_messages, temperature=0.3, max_tokens=2048)
+        response_text = await ai_router.chat_complete_with_usage(
+            llm_messages,
+            temperature=0.3,
+            max_tokens=2048,
+            usage_context=_agent_usage_context(state, "agent_chat"),
+        )
     except Exception as e:
         logger.error("MultiProviderRouter failed in conversational_chat_node (%s)", type(e).__name__)
         response_text = (

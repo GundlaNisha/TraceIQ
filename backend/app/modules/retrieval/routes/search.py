@@ -11,6 +11,7 @@ from app.modules.indexing.models.index_models import CodeSymbol, RepositoryFile
 from app.modules.repository.models.repo import Repository
 from app.modules.retrieval.schemas.search_schemas import SearchResultItem
 from app.modules.retrieval.services.semantic import hybrid_code_search
+from app.modules.usage.services.recorder import UsageContext
 
 router = APIRouter(prefix="/api/v1/search", tags=["search"])
 
@@ -33,7 +34,21 @@ async def search_code(
         raise HTTPException(status_code=403, detail="Forbidden")
 
     # Execute Ultra-fast Hybrid RRF Search directly in DB (< 15ms)
-    results = await hybrid_code_search(db, q, repo_uuid, top_k=15)
+    results = await hybrid_code_search(
+        db,
+        q,
+        repo_uuid,
+        top_k=15,
+        usage_context=UsageContext(
+            service="retrieval",
+            operation="embedding",
+            workspace_id=repo.workspace_id,
+            user_id=current_user.id,
+            repository_id=repo_uuid,
+            source_type="search",
+            call_id=None,
+        ),
+    )
     return results
 
 

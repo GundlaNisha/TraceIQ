@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import OperationalError
@@ -16,6 +17,7 @@ from app.modules.repository.models.repo import Repository  # noqa: F401
 from app.modules.project.document_context import load_project_document_context
 from app.modules.requirement.models.req import Requirement
 from app.modules.retrieval.services.semantic import hybrid_code_search
+from app.modules.usage.services.recorder import UsageContext
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 
@@ -43,6 +45,18 @@ async def _run_impact_analysis_async(job_id: str):
             result_req = await db.execute(stmt_req)
             req = result_req.scalar_one()
 
+            usage_context = UsageContext(
+                service="impact_analysis",
+                operation="structured_completion",
+                workspace_id=req.workspace_id,
+                user_id=job.user_id,
+                repository_id=job.repository_id,
+                requirement_id=job.requirement_id,
+                source_type="analysis_job",
+                source_id=str(job.id),
+                session=db,
+            )
+
             project_documents = await load_project_document_context(
                 db,
                 job.repository_id,
@@ -52,7 +66,15 @@ async def _run_impact_analysis_async(job_id: str):
 
             # 4. Multi-Signal Hybrid Code Search to find seed candidate files (< 15ms)
             search_results = await hybrid_code_search(
-                db, req.text, job.repository_id, top_k=10
+                db,
+                req.text,
+                job.repository_id,
+                top_k=10,
+                usage_context=replace(
+                    usage_context,
+                    operation="embedding",
+                    call_id=f"{job.id}:retrieval",
+                ),
             )
 
             seed_files = list({item["file_path"] for item in search_results})
@@ -125,6 +147,7 @@ async def _run_impact_analysis_async(job_id: str):
                 dependencies,
                 project_documents,
                 cache_scope=str(job.repository_id),
+                usage_context=usage_context,
             )
 
             # 8. Set progress=85

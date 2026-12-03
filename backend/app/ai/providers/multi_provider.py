@@ -29,6 +29,7 @@ litellm.suppress_debug_info = True
 from app.ai.providers.base import ProviderAdapter
 from app.core.config import settings
 from app.core.redaction import redact_sensitive_text
+from app.modules.usage.services.recorder import UsageContext, record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -227,14 +228,26 @@ class MultiProviderRouter(ProviderAdapter):
     async def complete(
         self, system_prompt: str, user_prompt: str, response_model: type[BaseModel]
     ) -> BaseModel:
-        """Dispatch prompt through round-robin scheduled provider with automatic instant failover."""
+        """Backward-compatible completion without usage attribution."""
+        return await self.complete_with_usage(
+            system_prompt, user_prompt, response_model, usage_context=None
+        )
+
+    async def complete_with_usage(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[BaseModel],
+        usage_context: UsageContext | None = None,
+    ) -> BaseModel:
+        """Dispatch a structured completion and record token/cost usage per attempt."""
         system_prompt = redact_sensitive_text(system_prompt)
         user_prompt = redact_sensitive_text(user_prompt)
         candidate_queue = await self._select_candidate_queue()
         cooldown_sec = getattr(settings, "ai_provider_cooldown_seconds", 60)
         errors: list[tuple[str, str]] = []
 
-        for provider in candidate_queue:
+        for attempt, provider in enumerate(candidate_queue, start=1):
             extra_kwargs: dict[str, Any] = {}
             if provider.api_key:
                 extra_kwargs["api_key"] = provider.api_key
@@ -249,25 +262,54 @@ class MultiProviderRouter(ProviderAdapter):
                 f"[AI Router] Routing completion request to provider '{provider.name}' (model: {model_name})"
             )
 
+            started = time.perf_counter()
             try:
-                result = await self.client.chat.completions.create(
-                    model=model_name,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    response_model=response_model,
-                    max_tokens=settings.ai_structured_max_tokens,
-                    max_retries=2,
-                    **extra_kwargs,
+                result, raw_response = (
+                    await self.client.chat.completions.create_with_completion(
+                        model=model_name,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        response_model=response_model,
+                        max_tokens=settings.ai_structured_max_tokens,
+                        max_retries=2,
+                        **extra_kwargs,
+                    )
                 )
+                latency_ms = int((time.perf_counter() - started) * 1000)
                 provider.mark_success()
                 logger.info(f"[AI Router] Provider '{provider.name}' completed request successfully.")
+                if usage_context is not None:
+                    await record_usage(
+                        usage_context,
+                        provider=provider.name,
+                        model=model_name,
+                        latency_ms=latency_ms,
+                        attempt=attempt,
+                        status="success",
+                        batch_index=usage_context.batch_index,
+                        raw_response=raw_response,
+                        prompt_text=[system_prompt, user_prompt],
+                        completion_text=result.model_dump_json(),
+                    )
                 return result
             except Exception as e:
                 err_msg = type(e).__name__
                 provider.mark_failure(err_msg, cooldown_seconds=cooldown_sec)
                 errors.append((provider.name, err_msg))
+                if usage_context is not None:
+                    await record_usage(
+                        usage_context,
+                        provider=provider.name,
+                        model=model_name,
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                        attempt=attempt,
+                        status="failed",
+                        error=err_msg,
+                        batch_index=usage_context.batch_index,
+                        raw_response=getattr(e, "response", None),
+                    )
                 logger.warning(
                     f"[AI Failover] Provider '{provider.name}' ({model_name}) failed: {err_msg}. "
                     "Initiating immediate failover to next provider..."
@@ -283,7 +325,22 @@ class MultiProviderRouter(ProviderAdapter):
         temperature: float = 0.2,
         max_tokens: int = 2048,
     ) -> str:
-        """Dispatch conversational chat completion through round-robin scheduled provider with automatic instant failover."""
+        """Backward-compatible chat completion without usage attribution."""
+        return await self.chat_complete_with_usage(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            usage_context=None,
+        )
+
+    async def chat_complete_with_usage(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float = 0.2,
+        max_tokens: int = 2048,
+        usage_context: UsageContext | None = None,
+    ) -> str:
+        """Dispatch a chat completion and record token/cost usage per attempt."""
         safe_messages = []
         for message in messages:
             content = message.get("content", "")
@@ -297,7 +354,7 @@ class MultiProviderRouter(ProviderAdapter):
         cooldown_sec = getattr(settings, "ai_provider_cooldown_seconds", 60)
         errors: list[tuple[str, str]] = []
 
-        for provider in candidate_queue:
+        for attempt, provider in enumerate(candidate_queue, start=1):
             extra_kwargs: dict[str, Any] = {}
             if provider.api_key:
                 extra_kwargs["api_key"] = provider.api_key
@@ -312,6 +369,7 @@ class MultiProviderRouter(ProviderAdapter):
                 f"[AI Router] Routing chat_complete request to provider '{provider.name}' (model: {model_name})"
             )
 
+            started = time.perf_counter()
             try:
                 response = await acompletion(
                     model=model_name,
@@ -321,13 +379,43 @@ class MultiProviderRouter(ProviderAdapter):
                     **extra_kwargs,
                 )
                 content = redact_sensitive_text(response.choices[0].message.content or "")
+                latency_ms = int((time.perf_counter() - started) * 1000)
                 provider.mark_success()
                 logger.info(f"[AI Router] Provider '{provider.name}' completed chat request successfully.")
+                if usage_context is not None:
+                    await record_usage(
+                        usage_context,
+                        provider=provider.name,
+                        model=model_name,
+                        latency_ms=latency_ms,
+                        attempt=attempt,
+                        status="success",
+                        batch_index=usage_context.batch_index,
+                        raw_response=response,
+                        prompt_text=[
+                            message.get("content", "")
+                            for message in safe_messages
+                            if isinstance(message.get("content"), str)
+                        ],
+                        completion_text=content,
+                    )
                 return content
             except Exception as e:
                 err_msg = type(e).__name__
                 provider.mark_failure(err_msg, cooldown_seconds=cooldown_sec)
                 errors.append((provider.name, err_msg))
+                if usage_context is not None:
+                    await record_usage(
+                        usage_context,
+                        provider=provider.name,
+                        model=model_name,
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                        attempt=attempt,
+                        status="failed",
+                        error=err_msg,
+                        batch_index=usage_context.batch_index,
+                        raw_response=getattr(e, "response", None),
+                    )
                 logger.warning(
                     f"[AI Failover] Provider '{provider.name}' ({model_name}) failed during chat_complete: {err_msg}. "
                     "Initiating immediate failover to next provider..."

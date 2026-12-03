@@ -2,7 +2,8 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { useTraceabilityMatrix } from "../api/queries";
+import { useTraceabilityMatrix, useUsageSummary } from "../api/queries";
+import { UsageCostTable } from "./UsageCostTable";
 import { useRepositories } from "@/features/repositories/api/queries";
 import { formatTimeAgo, formatDateTime } from "@/lib/utils";
 import type { TraceabilityRow, TraceabilityReviewItem, Repository } from "@/lib/types/api";
@@ -79,7 +80,22 @@ export function TraceabilityMatrix() {
   const { data: matrixData, isLoading, isError, refetch } = useTraceabilityMatrix(
     selectedRepoId ? selectedRepoId : null
   );
+  const { data: usageData, isLoading: usageLoading } = useUsageSummary(
+    selectedRepoId ? selectedRepoId : null
+  );
   const { data: repos = [] } = useRepositories();
+
+  const usageByRequirement = useMemo(() => {
+    const map = new Map<string, { cost: number; totalTokens: number; unpriced: number }>();
+    usageData?.by_requirement?.forEach((entry) => {
+      map.set(`${entry.requirement_id}:${entry.repository_id ?? ""}`, {
+        cost: Number(entry.cost),
+        totalTokens: entry.total_tokens,
+        unpriced: entry.unpriced_calls,
+      });
+    });
+    return map;
+  }, [usageData]);
 
   const toggleRow = (reqId: string) => {
     setExpandedRows((prev) => ({ ...prev, [reqId]: !prev[reqId] }));
@@ -134,6 +150,7 @@ export function TraceabilityMatrix() {
       "High Severity Findings",
       "Medium Severity Findings",
       "Requirement Gaps",
+      "AI Cost (USD)",
     ];
 
     const rows = filteredItems.map((item) => {
@@ -143,6 +160,7 @@ export function TraceabilityMatrix() {
       const totalHigh = completedReviews.reduce((sum, review) => sum + review.finding_counts.high, 0);
       const totalMed = completedReviews.reduce((sum, review) => sum + review.finding_counts.medium, 0);
       const totalGaps = completedReviews.reduce((sum, review) => sum + review.finding_counts.gaps_count, 0);
+      const usage = usageByRequirement.get(`${item.requirement_id}:${item.repository_id}`);
 
       return [
         item.requirement_id,
@@ -156,6 +174,7 @@ export function TraceabilityMatrix() {
         totalHigh,
         totalMed,
         totalGaps,
+        usage ? formatCostValue(usage.cost) : "—",
       ].map((value) => csvCell(String(value))).join(",");
     });
 
@@ -196,16 +215,16 @@ export function TraceabilityMatrix() {
     md += `- **Pending Verification**: ${summary.pending_count}\n`;
     md += `- **Run Failed**: ${summary.failed_count}\n`;
     md += `- **Reviewed Coverage**: ${summary.overall_coverage_pct}%\n\n`;
-    md += `| Requirement | Repo | Compliance | Score | Impacted Files | Linked PRs |\n`;
-    md += `|---|---|---|---|---|---|\n`;
+    md += `| Requirement | Repo | Compliance | Score | Impacted Files | Linked PRs | AI Cost |\n`;
+    md += `|---|---|---|---|---|---|---|\n`;
 
     filteredItems.forEach((item) => {
       const prs = groupPRReviews(item.reviews).map(({ prNumber }) => `#${prNumber}`).join(", ") || "None";
       const title = item.title.replaceAll("|", "\\|").replaceAll("\n", " ");
       const repository = item.repository_name.replaceAll("|", "\\|").replaceAll("\n", " ");
-      md += `| **v${item.version_number}: ${title}** | ${repository} | ${item.compliance_status.toUpperCase().replaceAll("_", " ")} | ${item.compliance_score}% | ${item.latest_analysis?.impacted_files_count ?? 0} files | ${prs} |\n`;
+      const usage = usageByRequirement.get(`${item.requirement_id}:${item.repository_id}`);
+      md += `| **v${item.version_number}: ${title}** | ${repository} | ${item.compliance_status.toUpperCase().replaceAll("_", " ")} | ${item.compliance_score}% | ${item.latest_analysis?.impacted_files_count ?? 0} files | ${prs} | ${usage ? formatCostValue(usage.cost) : "—"} |\n`;
     });
-
     navigator.clipboard.writeText(md);
     setCopiedMarkdown(true);
     setTimeout(() => setCopiedMarkdown(false), 2000);
@@ -434,11 +453,12 @@ export function TraceabilityMatrix() {
           <table className="w-full table-fixed text-sm border-collapse">
             <colgroup>
               <col className="w-[4%]" />
-              <col className="w-[29%]" />
-              <col className="w-[13%]" />
-              <col className="w-[15%]" />
-              <col className="w-[22%]" />
-              <col className="w-[17%]" />
+              <col className="w-[25%]" />
+              <col className="w-[12%]" />
+              <col className="w-[14%]" />
+              <col className="w-[20%]" />
+              <col className="w-[14%]" />
+              <col className="w-[11%]" />
             </colgroup>
             <thead className="bg-slate-50/70 border-b border-border/40">
               <tr>
@@ -457,6 +477,9 @@ export function TraceabilityMatrix() {
                 </th>
                 <th className="text-left px-2 2xl:px-3 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
                   Status
+                </th>
+                <th className="text-right px-2 2xl:px-3 py-4 font-semibold text-muted text-[10px] 2xl:text-xs tracking-wider uppercase">
+                  AI Cost
                 </th>
               </tr>
             </thead>
@@ -645,12 +668,46 @@ export function TraceabilityMatrix() {
                           </div>
                         </div>
                       </td>
+
+                      {/* Requirement-scoped AI cost */}
+                      <td className="min-w-0 px-2 2xl:px-3 py-4 text-right">
+                        {usageLoading ? (
+                          <span className="inline-block h-3.5 w-14 rounded bg-slate-100 animate-pulse" />
+                        ) : usageByRequirement.has(`${item.requirement_id}:${item.repository_id}`) ? (
+                          (() => {
+                            const usage = usageByRequirement.get(
+                              `${item.requirement_id}:${item.repository_id}`
+                            )!;
+                            return (
+                              <div
+                                className="flex flex-col items-end gap-0.5"
+                                title="Requirement-scoped AI spend. Repository indexing is shown in the usage table."
+                              >
+                                <span className="inline-flex items-center gap-1 font-mono text-[11px] 2xl:text-xs font-semibold text-foreground tabular-nums">
+                                  {formatCostValue(usage.cost)}
+                                  {usage.unpriced > 0 && (
+                                    <span
+                                      className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+                                      aria-label="Includes calls with an unpriced model"
+                                    />
+                                  )}
+                                </span>
+                                <span className="text-[10px] text-muted-foreground">
+                                  {formatCompactTokens(usage.totalTokens)} tokens
+                                </span>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
                     </tr>
 
                     {/* Integrated Inspection Drawer: Balanced 2-Column Split View */}
                     {isExpanded && (
                       <tr className="bg-slate-50/70 border-b border-border/60">
-                        <td colSpan={6} className="p-4 sm:p-6">
+                        <td colSpan={7} className="p-4 sm:p-6">
                           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                             {/* Left Column (5/12): Stated Scope & Blast Radius */}
                             <div className="lg:col-span-5 flex flex-col gap-4">
@@ -907,12 +964,33 @@ export function TraceabilityMatrix() {
           </div>
         </div>
       )}
+
+      {/* AI Usage & Cost audit section */}
+      <UsageCostTable repositoryId={selectedRepoId ? selectedRepoId : null} />
     </div>
   );
 }
 
 function FragmentWrapper({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
+}
+
+function formatCostValue(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "$0.0000";
+  if (value < 0.000001) return "<$0.000001";
+  if (value < 0.0001) return `$${value.toFixed(6)}`;
+  return `$${value.toFixed(4)}`;
+}
+
+function formatCompactTokens(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  return String(value);
 }
 
 function groupPRReviews(reviews: TraceabilityReviewItem[]) {

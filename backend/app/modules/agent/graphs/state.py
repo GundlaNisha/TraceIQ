@@ -38,3 +38,5 @@ class AgentState(TypedDict):
     pr_numbers: Optional[list[int]]
     user_id: Optional[str]
     pr_review_id: Optional[str]
+    # Stable per-request identifier used to deduplicate usage events on retries.
+    usage_run_id: Optional[str]

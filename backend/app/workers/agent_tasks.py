@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, Optional
+from typing import Any
 from sqlalchemy import select
 
 from app.db.session import get_worker_session
 from app.modules.agent.models.agent_models import (
     AgentActionApproval,
-    AgentMessage,
     AgentSession,
 )
 from app.modules.agent.services.streamer import publish_agent_event
@@ -22,17 +21,27 @@ from app.modules.agent.tools.review_tools import (
     audit_diff_standards_fn,
     audit_missing_tests_fn,
 )
+from app.modules.usage.services.recorder import UsageContext
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 
 logger = logging.getLogger(__name__)
 
 
+def _uuid_or_none(value: str | None) -> uuid.UUID | None:
+    if not value:
+        return None
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
 async def _run_deep_code_exploration_async(
     session_id: str,
     workspace_id: str,
     repository_id: str,
-    requirement_id: Optional[str] = None,
+    requirement_id: str | None = None,
     query: str = "",
 ) -> dict[str, Any]:
     """Asynchronous background worker execution for deep codebase exploration."""
@@ -46,7 +55,7 @@ async def _run_deep_code_exploration_async(
     async with get_worker_session() as db:
         try:
             # 1. Fetch requirement details if linked
-            req_info: Optional[dict[str, Any]] = None
+            req_info: dict[str, Any] | None = None
             if requirement_id:
                 req_info = await fetch_requirement_details_fn(requirement_id, db=db)
 
@@ -55,6 +64,17 @@ async def _run_deep_code_exploration_async(
                 effective_query = f"{req_info['title']} {req_info.get('text', '')[:200]}"
             if not effective_query:
                 effective_query = "router handler service controller"
+
+            usage_context = UsageContext(
+                service="retrieval",
+                operation="embedding",
+                workspace_id=_uuid_or_none(workspace_id),
+                repository_id=_uuid_or_none(repository_id),
+                requirement_id=_uuid_or_none(requirement_id),
+                source_type="agent_session",
+                source_id=session_id,
+                session=db,
+            )
 
             # 2. Search symbols & semantic chunks
             symbols = await search_code_symbols_fn(
@@ -68,6 +88,7 @@ async def _run_deep_code_exploration_async(
                 query=effective_query,
                 top_k=5,
                 db=db,
+                usage_context=usage_context,
             )
 
             # 3. Build candidate starting points
@@ -160,7 +181,7 @@ async def _run_deep_code_exploration_async(
             }
 
         except Exception as e:
-            logger.exception(f"Deep code exploration failed: {e}")
+            logger.exception("Deep code exploration failed")
             await db.rollback()
             await publish_agent_event(
                 session_id=session_id,
@@ -175,7 +196,7 @@ async def _run_full_review_suite_async(
     workspace_id: str,
     repository_id: str,
     modified_files: list[str],
-    diff_text: Optional[str] = None,
+    diff_text: str | None = None,
 ) -> dict[str, Any]:
     """Asynchronous background worker execution for coding standards and test coverage gaps."""
     logger.info(f"Starting full review suite for session {session_id}")
@@ -246,7 +267,7 @@ async def _run_full_review_suite_async(
             }
 
         except Exception as e:
-            logger.exception(f"Full review suite failed: {e}")
+            logger.exception("Full review suite failed")
             await db.rollback()
             await publish_agent_event(
                 session_id=session_id,
@@ -261,7 +282,7 @@ def task_run_deep_code_exploration(
     session_id: str,
     workspace_id: str,
     repository_id: str,
-    requirement_id: Optional[str] = None,
+    requirement_id: str | None = None,
     query: str = "",
 ) -> None:
     run_async(
@@ -280,7 +301,7 @@ def task_run_full_review_suite(
     workspace_id: str,
     repository_id: str,
     modified_files: list[str],
-    diff_text: Optional[str] = None,
+    diff_text: str | None = None,
 ) -> None:
     run_async(
         _run_full_review_suite_async,

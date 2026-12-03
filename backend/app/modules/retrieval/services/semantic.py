@@ -11,6 +11,7 @@ from app.modules.indexing.models.index_models import (
     RepositoryFile,
 )
 from app.modules.indexing.services.embedder import async_embed_chunks_batched
+from app.modules.usage.services.recorder import UsageContext
 
 
 async def hybrid_code_search(
@@ -18,6 +19,7 @@ async def hybrid_code_search(
     query: str,
     repository_id: uuid.UUID,
     top_k: int = 15,
+    usage_context: UsageContext | None = None,
 ) -> list[dict[str, Any]]:
     """
     Industrial-Grade Hybrid Search (RRF - Reciprocal Rank Fusion) combining:
@@ -31,7 +33,18 @@ async def hybrid_code_search(
         return []
 
     # 1. Vector Search Query
-    query_vector = (await async_embed_chunks_batched([query], batch_size=1))[0]
+    if usage_context is None:
+        usage_context = UsageContext(
+            service="retrieval",
+            operation="embedding",
+            repository_id=repository_id,
+            source_type="retrieval_query",
+        )
+    query_vector = (
+        await async_embed_chunks_batched(
+            [query], batch_size=1, usage_context=usage_context
+        )
+    )[0]
 
     vec_stmt = (
         select(
@@ -140,6 +153,9 @@ async def semantic_search(
     query: str,
     repository_id: uuid.UUID,
     top_k: int = 10,
+    usage_context: UsageContext | None = None,
 ) -> list[dict[str, Any]]:
     """Compatibility alias for hybrid code search."""
-    return await hybrid_code_search(db, query, repository_id, top_k=top_k)
+    return await hybrid_code_search(
+        db, query, repository_id, top_k=top_k, usage_context=usage_context
+    )

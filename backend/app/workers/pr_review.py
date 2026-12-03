@@ -1,5 +1,6 @@
 import asyncio
 import re
+from dataclasses import replace
 from urllib.parse import urlparse
 
 import httpx
@@ -26,6 +27,7 @@ from app.modules.repository.models.repo import Repository
 from app.modules.requirement.models.req import Requirement
 from app.modules.review.models.rev_models import PRFileDiff, PRReview, PRReviewFinding
 from app.modules.review.services.pr_matcher import resolve_requirement_for_pr
+from app.modules.usage.services.recorder import UsageContext
 from app.workers.celery_app import celery_app
 from app.workers.runner import run_async
 
@@ -328,6 +330,18 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     f"Could not determine repo_full_name for repo {repository.id}"
                 )
 
+            usage_context = UsageContext(
+                service="pr_review",
+                operation="structured_completion",
+                workspace_id=repository.workspace_id,
+                user_id=user_id,
+                repository_id=repository_id,
+                requirement_id=requirement_id,
+                source_type="pr_review",
+                source_id=str(pr_review_id),
+                session=session,
+            )
+
             # 4. Resolve GitHub App Installation Token
             token: str | None = None
             if repository.github_installation_id:
@@ -409,6 +423,10 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 )
                 req_record = req_result.scalar_one_or_none()
 
+            usage_context.requirement_id = requirement_id
+            if req_record and req_record.workspace_id:
+                usage_context.workspace_id = req_record.workspace_id
+
             req_text = ""
             analysis_context = ""
             impacted_paths: list[dict] = []
@@ -474,6 +492,17 @@ async def _process_pr_review(pr_review_id: str) -> None:
                         ci_context,
                         cache_scope=str(repository_id),
                         project_documents=project_documents,
+                        usage_context=replace(
+                            usage_context,
+                            batch_index=batch_idx,
+                            # Batches run concurrently; each event needs its own
+                            # session so AsyncSession is never used concurrently.
+                            session=None,
+                            meta={
+                                "batch_count": len(patch_batches),
+                                "file_count": len(batch),
+                            },
+                        ),
                     )
 
                 tasks = [
@@ -508,6 +537,7 @@ async def _process_pr_review(pr_review_id: str) -> None:
                     ci_context,
                     cache_scope=str(repository_id),
                     project_documents=project_documents,
+                    usage_context=replace(usage_context, batch_index=0),
                 )
                 all_findings = ai_result.findings
                 all_code_suggestions = ai_result.code_suggestions

@@ -7,6 +7,12 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.modules.usage.services.recorder import (
+    UsageContext,
+    estimate_tokens,
+    extract_token_usage,
+    record_usage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +71,54 @@ def _local_embed_chunks(texts: list[str], batch_size: int = 64) -> list[list[flo
         return results
 
 
+def _embedding_provider(model_name: str) -> str:
+    if model_name.startswith("gemini/"):
+        return "gemini"
+    if model_name.startswith("groq/"):
+        return "groq"
+    if model_name.startswith("openai/"):
+        return "openai"
+    return model_name.split("/", 1)[0] if "/" in model_name else "openai"
+
+
+async def _record_embedding_usage(
+    usage_context: UsageContext | None,
+    *,
+    provider: str,
+    model: str,
+    texts: list[str],
+    batch_index: int | None,
+    raw_response: Any = None,
+) -> None:
+    if usage_context is None:
+        return
+    prompt_tokens, _, _, total_tokens = extract_token_usage(raw_response)
+    estimated = prompt_tokens <= 0
+    if estimated:
+        prompt_tokens = estimate_tokens(texts)
+        total_tokens = prompt_tokens
+    await record_usage(
+        usage_context,
+        provider=provider,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=0,
+        total_tokens=total_tokens,
+        status="success",
+        estimated=estimated,
+        raw_response=raw_response if not estimated else None,
+        call_type="embedding",
+        batch_index=batch_index,
+    )
+
+
 async def _embed_with_google_gemini_api(
     texts: list[str],
     model_name: str,
     api_key: str,
     dimensions: int = 384,
+    usage_context: UsageContext | None = None,
+    batch_index: int | None = None,
 ) -> list[list[float]]:
     """Direct high-throughput asynchronous call to Google Gemini's native batchEmbedContents API.
 
@@ -103,6 +152,14 @@ async def _embed_with_google_gemini_api(
                 if response.status_code == 200:
                     data = response.json()
                     embeddings_list = data.get("embeddings", [])
+                    await _record_embedding_usage(
+                        usage_context,
+                        provider="gemini",
+                        model=model_name,
+                        texts=texts,
+                        batch_index=batch_index,
+                        raw_response=data,
+                    )
                     return [item.get("values", []) for item in embeddings_list]
 
                 # Check if rate limited
@@ -143,6 +200,8 @@ async def _remote_embed_batch_litellm(
     api_key: str | None,
     api_base: str | None,
     dimensions: int,
+    usage_context: UsageContext | None = None,
+    batch_index: int | None = None,
 ) -> list[list[float]]:
     """Calls LiteLLM / OpenAI embedding API with exponential backoff."""
     import litellm
@@ -173,6 +232,14 @@ async def _remote_embed_batch_litellm(
                     embeddings.append(item.get("embedding", []))
                 else:
                     embeddings.append(getattr(item, "embedding", []))
+            await _record_embedding_usage(
+                usage_context,
+                provider=_embedding_provider(model),
+                model=model,
+                texts=texts,
+                batch_index=batch_index,
+                raw_response=response,
+            )
             return embeddings
         except Exception as err:
             if attempt < max_retries - 1:
@@ -187,7 +254,9 @@ async def _remote_embed_batch_litellm(
 
 
 async def async_embed_chunks_batched(
-    texts: list[str], batch_size: int = 64
+    texts: list[str],
+    batch_size: int = 64,
+    usage_context: UsageContext | None = None,
 ) -> list[list[float]]:
     """Universal high-throughput async embedding dispatcher.
 
@@ -230,6 +299,8 @@ async def async_embed_chunks_batched(
                     model_name=model,
                     api_key=gemini_key,
                     dimensions=dimensions,
+                    usage_context=usage_context,
+                    batch_index=i // batch_size,
                 )
                 all_embeddings.extend(batch_embeddings)
                 if i + batch_size < len(texts):
@@ -253,6 +324,8 @@ async def async_embed_chunks_batched(
                     api_key=openai_key or gemini_key,
                     api_base=api_base,
                     dimensions=dimensions,
+                    usage_context=usage_context,
+                    batch_index=i // batch_size,
                 )
                 all_embeddings.extend(batch_embeddings)
                 if i + batch_size < len(texts):
@@ -264,10 +337,22 @@ async def async_embed_chunks_batched(
             )
 
     # 3. Local SentenceTransformer Fallback (Offline)
-    return await asyncio.to_thread(_local_embed_chunks, texts, batch_size)
+    embeddings = await asyncio.to_thread(_local_embed_chunks, texts, batch_size)
+    await _record_embedding_usage(
+        usage_context,
+        provider="local",
+        model="all-MiniLM-L6-v2",
+        texts=texts,
+        batch_index=None,
+    )
+    return embeddings
 
 
-def embed_chunks(texts: list[str], batch_size: int = 64) -> list[list[float]]:
+def embed_chunks(
+    texts: list[str],
+    batch_size: int = 64,
+    usage_context: UsageContext | None = None,
+) -> list[list[float]]:
     """Synchronous wrapper for embedding chunks."""
     if not texts:
         return []
@@ -275,6 +360,10 @@ def embed_chunks(texts: list[str], batch_size: int = 64) -> list[list[float]]:
         loop = asyncio.get_event_loop()
         if loop.is_running():
             return _local_embed_chunks(texts, batch_size)
-        return loop.run_until_complete(async_embed_chunks_batched(texts, batch_size))
+        return loop.run_until_complete(
+            async_embed_chunks_batched(texts, batch_size, usage_context)
+        )
     except RuntimeError:
-        return asyncio.run(async_embed_chunks_batched(texts, batch_size))
+        return asyncio.run(
+            async_embed_chunks_batched(texts, batch_size, usage_context)
+        )

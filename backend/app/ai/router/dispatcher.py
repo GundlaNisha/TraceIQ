@@ -12,6 +12,7 @@ from app.ai.prompts import pr_review as pr_review_prompts
 from app.ai.providers.openai_adapter import LiteLLMAdapter
 from app.core.cache import cache
 from app.core.config import settings
+from app.modules.usage.services.recorder import UsageContext, record_usage
 from pydantic import BaseModel
 
 _adapter = LiteLLMAdapter()
@@ -23,10 +24,13 @@ async def _complete_cached(
     user_prompt: str,
     response_model: type[BaseModel],
     cache_scope: str | None,
+    usage_context: UsageContext | None = None,
 ) -> BaseModel:
     """Cache exact structured requests briefly; fail open when Redis is unavailable."""
     if not cache_scope:
-        return await _adapter.complete(system_prompt, user_prompt, response_model)
+        return await _adapter.complete_with_usage(
+            system_prompt, user_prompt, response_model, usage_context=usage_context
+        )
 
     provider_fingerprint = "|".join(
         (
@@ -57,16 +61,33 @@ async def _complete_cached(
         encoded = part.encode("utf-8")
         request_hash.update(len(encoded).to_bytes(8, "big"))
         request_hash.update(encoded)
-    cache_key = f"ai:structured:v1:{request_hash.hexdigest()}"
+    request_digest = request_hash.hexdigest()
+    cache_key = f"ai:structured:v1:{request_digest}"
+
+    if usage_context is not None:
+        usage_context.call_id = request_digest
 
     cached_result = await cache.get(cache_key)
     if isinstance(cached_result, dict):
         try:
-            return response_model.model_validate(cached_result)
+            parsed = response_model.model_validate(cached_result)
         except Exception:
             await cache.delete(cache_key)
+        else:
+            if usage_context is not None:
+                await record_usage(
+                    usage_context,
+                    provider="cache",
+                    model="structured-ai-cache",
+                    status="cache_hit",
+                    request_hash=request_digest,
+                    call_type="completion",
+                )
+            return parsed
 
-    result = await _adapter.complete(system_prompt, user_prompt, response_model)
+    result = await _adapter.complete_with_usage(
+        system_prompt, user_prompt, response_model, usage_context=usage_context
+    )
     await cache.set(
         cache_key,
         result.model_dump(mode="json"),
@@ -81,15 +102,18 @@ async def dispatch_impact_analysis(
     dependencies: list[dict] | None = None,
     project_documents: list[dict[str, str]] | None = None,
     cache_scope: str | None = None,
+    usage_context: UsageContext | None = None,
 ) -> ImpactAnalysisOutput:
-    context = build_graph_augmented_context(chunks, dependencies)
+    graph_context = build_graph_augmented_context(chunks, dependencies)
     system = impact_prompts.IMPACT_SYSTEM
     user = impact_prompts.build_impact_prompt(
-        requirement_text, context, project_documents
+        requirement_text, graph_context, project_documents
     )
     return cast(
         ImpactAnalysisOutput,
-        await _complete_cached(system, user, ImpactAnalysisOutput, cache_scope),
+        await _complete_cached(
+            system, user, ImpactAnalysisOutput, cache_scope, usage_context
+        ),
     )
 
 
@@ -101,6 +125,7 @@ async def dispatch_pr_review(
     ci_context: str = "",
     cache_scope: str | None = None,
     project_documents: list[dict[str, str]] | None = None,
+    usage_context: UsageContext | None = None,
 ) -> PRReviewOutput:
     system = pr_review_prompts.PR_REVIEW_SYSTEM
     user = pr_review_prompts.build_pr_review_prompt(
@@ -113,5 +138,7 @@ async def dispatch_pr_review(
     )
     return cast(
         PRReviewOutput,
-        await _complete_cached(system, user, PRReviewOutput, cache_scope),
+        await _complete_cached(
+            system, user, PRReviewOutput, cache_scope, usage_context
+        ),
     )

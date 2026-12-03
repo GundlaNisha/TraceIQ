@@ -275,13 +275,13 @@ async def async_embed_chunks_batched(
     )
     openai_key = (
         settings.openai_api_key
-        or settings.opencode_api_key
-        or os.getenv("OPENCODE_API_KEY")
+        or settings.nvidia_api_key
+        or os.getenv("NVIDIA_API_KEY")
         or os.getenv("OPENAI_API_KEY")
     )
     api_base = (
         settings.llm_base_url
-        or (settings.opencode_base_url if settings.opencode_api_key else None)
+        or (settings.nvidia_base_url if settings.nvidia_api_key else None)
         or settings.openai_api_base
         or os.getenv("LLM_BASE_URL")
     )
@@ -312,8 +312,8 @@ async def async_embed_chunks_batched(
             )
 
     # 2. LiteLLM / OpenAI / Custom Endpoint Provider
-    is_gemini_on_opencode = "gemini" in model.lower() and bool(api_base and "opencode" in api_base)
-    if (openai_key or api_base) and not is_gemini_on_opencode:
+    is_gemini_on_nvidia = "gemini" in model.lower() and bool(api_base and "nvidia" in api_base)
+    if (openai_key or api_base) and not is_gemini_on_nvidia:
         try:
             all_embeddings = []
             for i in range(0, len(texts), batch_size):

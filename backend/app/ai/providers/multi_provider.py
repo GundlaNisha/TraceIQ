@@ -1,7 +1,7 @@
 """Multi-Provider AI Router with Round-Robin Scheduling & Instant Automatic Failover.
 
 Architected for production resilience:
-1. Supports Google Gemini, OpenCode Zen, and Groq (with custom/OpenAI fallback).
+1. Supports Google Gemini, NVIDIA Build, and Groq (with custom/OpenAI fallback).
 2. Round-Robin Load Balancing across active providers to prevent quota/rate-limit bottlenecks.
 3. Instant Automatic Failover: if any provider errors (429, timeout, 5xx), the identical request
    is immediately routed to the next healthy provider without downtime.
@@ -120,22 +120,17 @@ class MultiProviderRouter(ProviderAdapter):
             api_base=None,
         )
 
-        # 2. OpenCode Zen
-        opencode_key = (
-            settings.opencode_api_key
-            or settings.zen_api_key
-            or os.getenv("OPENCODE_API_KEY", "")
-            or os.getenv("ZEN_API_KEY", "")
-        )
-        opencode_base = settings.opencode_base_url or "https://opencode.ai/zen/v1"
-        opencode_model = settings.opencode_model or "openai/zen-v1"
-        if not ("/" in opencode_model):
-            opencode_model = f"openai/{opencode_model}"
-        providers["opencode"] = AIProviderConfig(
-            name="opencode",
-            model=opencode_model,
-            api_key=opencode_key,
-            api_base=opencode_base,
+        # 2. NVIDIA Build
+        nvidia_key = settings.nvidia_api_key or os.getenv("NVIDIA_API_KEY", "")
+        nvidia_base = settings.nvidia_base_url or "https://integrate.api.nvidia.com/v1"
+        nvidia_model = settings.nvidia_model or "openai/z-ai/glm-5.3-flash"
+        if not nvidia_model.startswith("openai/"):
+            nvidia_model = f"openai/{nvidia_model}"
+        providers["nvidia"] = AIProviderConfig(
+            name="nvidia",
+            model=nvidia_model,
+            api_key=nvidia_key,
+            api_base=nvidia_base,
         )
 
         # 3. Groq
@@ -174,12 +169,12 @@ class MultiProviderRouter(ProviderAdapter):
     def _refresh_providers_if_keys_changed(self) -> None:
         """Check if any environment keys were dynamically injected."""
         g_key = settings.gemini_api_key or os.getenv("GEMINI_API_KEY", "")
-        o_key = settings.opencode_api_key or os.getenv("OPENCODE_API_KEY", "") or os.getenv("ZEN_API_KEY", "")
+        nv_key = settings.nvidia_api_key or os.getenv("NVIDIA_API_KEY", "")
         gr_key = settings.groq_api_key or os.getenv("GROQ_API_KEY", "")
 
         if (
             (g_key and not self._providers.get("gemini", AIProviderConfig("g", "", "")).api_key)
-            or (o_key and not self._providers.get("opencode", AIProviderConfig("o", "", "")).api_key)
+            or (nv_key and not self._providers.get("nvidia", AIProviderConfig("nv", "", "")).api_key)
             or (gr_key and not self._providers.get("groq", AIProviderConfig("gr", "", "")).api_key)
         ):
             self._refresh_providers()
@@ -216,7 +211,7 @@ class MultiProviderRouter(ProviderAdapter):
         else:
             # Priority strategy: order by settings.ai_provider_order or declaration order
             order_pref = [
-                x.strip().lower() for x in getattr(settings, "ai_provider_order", "gemini,opencode,groq").split(",")
+                x.strip().lower() for x in getattr(settings, "ai_provider_order", "gemini,nvidia,groq").split(",")
             ]
             ordered = sorted(
                 healthy,

@@ -26,11 +26,11 @@ def mock_router():
             model="gemini/gemini-2.5-flash",
             api_key="mock_gemini_key",
         ),
-        "opencode": AIProviderConfig(
-            name="opencode",
-            model="openai/zen-v1",
-            api_key="mock_opencode_key",
-            api_base="https://opencode.ai/zen/v1",
+        "nvidia": AIProviderConfig(
+            name="nvidia",
+            model="openai/z-ai/glm-5.3-flash",
+            api_key="mock_nvidia_key",
+            api_base="https://integrate.api.nvidia.com/v1",
         ),
         "groq": AIProviderConfig(
             name="groq",
@@ -92,11 +92,11 @@ async def test_round_robin_load_balancing(mock_router):
     assert call_args1["model"] == "gemini/gemini-2.5-flash"
     assert res1.summary == "Success"
 
-    # Call 2 -> OpenCode Zen
+    # Call 2 -> NVIDIA Build
     await mock_router.complete("sys", "user", DummyOutput)
     call_args2 = mock_router.client.chat.completions.create.call_args[1]
-    assert call_args2["model"] == "openai/zen-v1"
-    assert call_args2["api_base"] == "https://opencode.ai/zen/v1"
+    assert call_args2["model"] == "openai/z-ai/glm-5.3-flash"
+    assert call_args2["api_base"] == "https://integrate.api.nvidia.com/v1"
 
     # Call 3 -> Groq
     await mock_router.complete("sys", "user", DummyOutput)
@@ -113,19 +113,19 @@ async def test_round_robin_load_balancing(mock_router):
 async def test_instant_automatic_failover(mock_router):
     settings.ai_strategy = "round_robin"
 
-    # Gemini fails with 429 RateLimitError, OpenCode Zen succeeds
+    # Gemini fails with 429 RateLimitError, NVIDIA Build succeeds
     async def side_effect(**kwargs):
         model = kwargs.get("model", "")
         if "gemini" in model:
             raise RuntimeError("429 Too Many Requests: Resource has been exhausted")
-        return DummyOutput(summary="Fallback Success via OpenCode", status="recovered")
+        return DummyOutput(summary="Fallback Success via NVIDIA", status="recovered")
 
     mock_router.client.chat.completions.create.side_effect = side_effect
 
     res = await mock_router.complete("sys", "user", DummyOutput)
 
     # Verifications
-    assert res.summary == "Fallback Success via OpenCode"
+    assert res.summary == "Fallback Success via NVIDIA"
     assert res.status == "recovered"
 
     # Gemini should have been marked in cooldown
@@ -133,9 +133,9 @@ async def test_instant_automatic_failover(mock_router):
     assert gemini_prov.is_healthy() is False
     assert gemini_prov.failed_calls == 1
 
-    # OpenCode should have succeeded
-    opencode_prov = mock_router._providers["opencode"]
-    assert opencode_prov.successful_calls == 1
+    # NVIDIA Build should have succeeded
+    nvidia_prov = mock_router._providers["nvidia"]
+    assert nvidia_prov.successful_calls == 1
 
 
 @pytest.mark.asyncio
@@ -153,7 +153,7 @@ async def test_cooldown_provider_skipped_on_next_request(mock_router):
     await mock_router.complete("sys", "user", DummyOutput)
     called_model = mock_router.client.chat.completions.create.call_args[1]["model"]
     assert "gemini" not in called_model
-    assert called_model in ("openai/zen-v1", "groq/llama-3.3-70b-versatile")
+    assert called_model in ("openai/z-ai/glm-5.3-flash", "groq/llama-3.3-70b-versatile")
 
 
 @pytest.mark.asyncio
@@ -165,7 +165,7 @@ async def test_all_providers_fail_raises_aggregate_error(mock_router):
 
     err = str(exc_info.value)
     assert "gemini" in err
-    assert "opencode" in err
+    assert "nvidia" in err
     assert "groq" in err
     # Provider exception messages are intentionally omitted from the aggregate
     # error so credentials and provider response details cannot leak upstream.
@@ -179,7 +179,7 @@ async def test_telemetry_status(mock_router):
     assert "strategy" in status
     assert "providers" in status
     assert "gemini" in status["providers"]
-    assert "opencode" in status["providers"]
+    assert "nvidia" in status["providers"]
     assert "groq" in status["providers"]
     assert status["providers"]["gemini"]["configured"] is True
 
@@ -209,11 +209,11 @@ async def test_chat_complete_round_robin_and_failover(mock_router, monkeypatch):
 
     monkeypatch.setattr(mp_mod, "acompletion", mock_acompletion)
 
-    # First call: starts at gemini (fails) -> fails over to opencode (succeeds)
+    # First call: starts at gemini (fails) -> fails over to nvidia (succeeds)
     res1 = await mock_router.chat_complete([{"role": "user", "content": "Hello"}])
-    assert "Success from openai/zen-v1" in res1
+    assert "Success from openai/z-ai/glm-5.3-flash" in res1
     assert "gemini/gemini-2.5-flash" in call_log
-    assert "openai/zen-v1" in call_log
+    assert "openai/z-ai/glm-5.3-flash" in call_log
 
     # Gemini is now cooling down, next call should use groq
     call_log.clear()

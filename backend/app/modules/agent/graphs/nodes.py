@@ -1143,7 +1143,7 @@ This pull request introduces changes addressing requirement **{requirement_id}**
 async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
     """
     Conversational Chat Agent Node:
-    Empowered by MultiProviderRouter (Gemini, OpenCode Zen, Groq).
+    Empowered by MultiProviderRouter (Gemini, NVIDIA Build, Groq).
     Provides deep, contextual, and multi-turn technical discussion,
     answering follow-up questions, clarifying architecture, explaining code,
     and acknowledging tagged @entities (Repositories, Requirements, PRs).
@@ -1312,7 +1312,7 @@ async def conversational_chat_node(state: AgentState) -> dict[str, Any]:
         role = "user" if (isinstance(m, HumanMessage) or getattr(m, "type", "") == "human") else "assistant"
         llm_messages.append({"role": role, "content": str(m.content)})
 
-    # 6. Dispatch through MultiProviderRouter (with Gemini, OpenCode Zen, and Groq failover!)
+    # 6. Dispatch through MultiProviderRouter (with Gemini, NVIDIA Build, and Groq failover!)
     try:
         response_text = await ai_router.chat_complete_with_usage(
             llm_messages,

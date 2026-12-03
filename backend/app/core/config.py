@@ -54,18 +54,17 @@ class Settings(BaseSettings):
         default="", validation_alias=AliasChoices("AWS_REGION", "NEON_STORAGE_REGION")
     )
 
-    # AI & Embeddings Multi-Provider Architecture (Gemini, OpenCode Zen, Groq)
+    # AI & Embeddings Multi-Provider Architecture (Gemini, NVIDIA Build, Groq)
     openai_api_key: str = ""
     openai_api_base: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini/gemini-3.5-flash-lite"
     google_api_key: str = ""
 
-    # OpenCode Zen (https://opencode.ai/zen/v1)
-    opencode_api_key: str = ""
-    opencode_base_url: str = "https://opencode.ai/zen/v1"
-    opencode_model: str = "openai/zen-v1"
-    zen_api_key: str = ""
+    # NVIDIA Build (https://integrate.api.nvidia.com/v1)
+    nvidia_api_key: str = ""
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = "openai/z-ai/glm-5.3-flash"
 
     # Groq (https://api.groq.com/openai/v1)
     groq_api_key: str = ""
@@ -73,7 +72,7 @@ class Settings(BaseSettings):
 
     # Multi-Provider Routing Strategy ("round_robin" or "priority")
     ai_strategy: str = "round_robin"
-    ai_provider_order: str = "gemini,opencode,groq"
+    ai_provider_order: str = "gemini,nvidia,groq"
     ai_provider_cooldown_seconds: int = 60
     ai_structured_max_tokens: int = Field(default=4096, ge=512, le=8192)
 
@@ -173,8 +172,7 @@ class Settings(BaseSettings):
                 self.gemini_api_key,
                 self.google_api_key,
                 self.groq_api_key,
-                self.opencode_api_key,
-                self.zen_api_key,
+                self.nvidia_api_key,
             )
         ):
             required["AI_PROVIDER_API_KEY"] = ""
@@ -292,5 +290,5 @@ if settings.google_api_key and "GOOGLE_API_KEY" not in os.environ:
     os.environ["GOOGLE_API_KEY"] = settings.google_api_key
 if settings.groq_api_key and "GROQ_API_KEY" not in os.environ:
     os.environ["GROQ_API_KEY"] = settings.groq_api_key
-if settings.opencode_api_key and "OPENCODE_API_KEY" not in os.environ:
-    os.environ["OPENCODE_API_KEY"] = settings.opencode_api_key
+if settings.nvidia_api_key and "NVIDIA_API_KEY" not in os.environ:
+    os.environ["NVIDIA_API_KEY"] = settings.nvidia_api_key

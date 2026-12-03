@@ -89,13 +89,22 @@ export function useDeleteRepository() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      
       const res = await fetchApi(`/api/v1/repositories/${id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("Failed to delete repository");
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Failed to delete repository (${res.status})`);
+      }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["repositories"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["repositories"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["requirements"] });
+      qc.invalidateQueries({ queryKey: ["pr_reviews"] });
+      qc.invalidateQueries({ queryKey: ["workspace_summary"] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+    },
   });
 }
 

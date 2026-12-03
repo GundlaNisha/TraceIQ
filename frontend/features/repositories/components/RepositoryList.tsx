@@ -84,6 +84,7 @@ interface RepoActionsProps {
   canDelete: boolean;
   isResyncPending: boolean;
   isCancelPending: boolean;
+  deletingRepoId: string | null;
   onResync: (id: string) => void;
   onCancel: (id: string) => void;
   onSettings: (repo: Repository) => void;
@@ -96,6 +97,7 @@ function RepoActions({
   canDelete,
   isResyncPending,
   isCancelPending,
+  deletingRepoId,
   onResync,
   onCancel,
   onSettings,
@@ -162,12 +164,17 @@ function RepoActions({
           <Button
             variant="ghost"
             size="sm"
-            className="h-9 w-9 px-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            disabled={deletingRepoId === repo.id}
+            className="h-9 w-9 px-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
             title={`Delete ${repo.name}`}
             aria-label={`Delete ${repo.name}`}
             onClick={() => onDelete(repo.id)}
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            {deletingRepoId === repo.id ? (
+              <RefreshCw className="h-3.5 w-3.5 animate-spin text-rose-600" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
           </Button>
         )}
       </div>
@@ -205,6 +212,28 @@ export function RepositoryList() {
   const { activeRepositoryId, setActiveRepositoryId, activeWorkspaceId } =
     useWorkspaceStore();
   const { data: wsSummary } = useWorkspaceSummary(activeWorkspaceId || "");
+  const [deletingRepoId, setDeletingRepoId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDeleteRepo = (id: string) => {
+    setDeleteError(null);
+    setDeletingRepoId(id);
+    deleteRepo(id, {
+      onSuccess: () => {
+        if (activeRepositoryId === id) {
+          setActiveRepositoryId(null);
+        }
+      },
+      onError: (err: unknown) => {
+        setDeleteError(
+          err instanceof Error ? err.message : "Failed to delete repository"
+        );
+      },
+      onSettled: () => {
+        setDeletingRepoId(null);
+      },
+    });
+  };
   const isViewer = Boolean(
     activeWorkspaceId && wsSummary?.user_role === "viewer"
   );
@@ -269,14 +298,33 @@ export function RepositoryList() {
     canDelete: canDelete && !isViewer,
     isResyncPending,
     isCancelPending,
+    deletingRepoId,
     onResync: resyncRepo,
     onCancel: cancelSync,
     onSettings: setSelectedRepoForSettings,
-    onDelete: deleteRepo,
+    onDelete: handleDeleteRepo,
   };
 
   return (
     <>
+      {deleteError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>{deleteError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeleteError(null)}
+            className="font-medium text-rose-700 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <section className="overflow-hidden rounded-2xl border border-border/50 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-5 py-4">
           <div>

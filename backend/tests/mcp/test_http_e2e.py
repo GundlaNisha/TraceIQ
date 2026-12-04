@@ -112,10 +112,9 @@ async def test_full_mounted_fastapi_mcp_oauth_pkce_consent_tool_and_revoke_flow(
 
     mounted_app.dependency_overrides[get_db] = override_get_db
 
-    async with mounted_app.router.lifespan_context(mounted_app):
-        async with AsyncClient(
-            transport=ASGITransport(app=mounted_app), base_url="http://localhost:8000"
-        ) as client:
+    async with mounted_app.router.lifespan_context(mounted_app), AsyncClient(
+        transport=ASGITransport(app=mounted_app), base_url="http://localhost:8000"
+    ) as client:
             # 1. Discovery metadata & JWKS
             prm_root = await client.get("/.well-known/oauth-protected-resource")
             assert prm_root.status_code == 200

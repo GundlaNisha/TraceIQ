@@ -57,10 +57,9 @@ async def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypat
     monkeypatch.setattr(settings, "allowed_origins", ["https://client.example"])
 
     mcp_app = create_mcp_http_app(create_mcp_server())
-    async with mcp_app.router.lifespan_context(mcp_app):
-        async with AsyncClient(
-            transport=ASGITransport(app=mcp_app), base_url="http://localhost:8000"
-        ) as client:
+    async with mcp_app.router.lifespan_context(mcp_app), AsyncClient(
+        transport=ASGITransport(app=mcp_app), base_url="http://localhost:8000"
+    ) as client:
             authorization_metadata = await client.get("/.well-known/oauth-authorization-server")
             resource_metadata = await client.get("/.well-known/oauth-protected-resource/mcp")
             jwks = await client.get("/.well-known/jwks.json")
@@ -75,18 +74,17 @@ async def test_enabled_mcp_exposes_oauth_discovery_and_enforces_origin(monkeypat
         token_verifier=StaticTokenVerifier(),
     )
     security_app = create_mcp_http_app(security_server)
-    async with security_app.router.lifespan_context(security_app):
-        async with AsyncClient(
-            transport=ASGITransport(app=security_app), base_url="http://localhost:8000"
-        ) as client:
-            denied = await client.post(
-                "/mcp",
-                headers={
-                    "Origin": "https://attacker.example",
-                    "Authorization": "Bearer integration-token",
-                },
-                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
-            )
+    async with security_app.router.lifespan_context(security_app), AsyncClient(
+        transport=ASGITransport(app=security_app), base_url="http://localhost:8000"
+    ) as client:
+        denied = await client.post(
+            "/mcp",
+            headers={
+                "Origin": "https://attacker.example",
+                "Authorization": "Bearer integration-token",
+            },
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+        )
 
     assert authorization_metadata.status_code == 200
     assert authorization_metadata.json()["code_challenge_methods_supported"] == ["S256"]
@@ -114,18 +112,17 @@ async def test_production_http_does_not_allow_localhost_browser_origins(monkeypa
     )
     mcp_app = create_mcp_http_app(server)
 
-    async with mcp_app.router.lifespan_context(mcp_app):
-        async with AsyncClient(
-            transport=ASGITransport(app=mcp_app),
-            base_url="https://api.traceiq.example",
-        ) as client:
-            response = await client.post(
-                "/mcp",
-                headers={
-                    "Origin": "http://localhost:3000",
-                    "Authorization": "Bearer integration-token",
-                },
-                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
-            )
+    async with mcp_app.router.lifespan_context(mcp_app), AsyncClient(
+        transport=ASGITransport(app=mcp_app),
+        base_url="https://api.traceiq.example",
+    ) as client:
+        response = await client.post(
+            "/mcp",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Authorization": "Bearer integration-token",
+            },
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+        )
 
     assert response.status_code == 403

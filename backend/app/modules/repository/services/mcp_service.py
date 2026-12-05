@@ -44,6 +44,58 @@ async def list_workspace_repositories(
     }
 
 
+async def search_workspace_repository_code(
+    db: AsyncSession,
+    actor: ActorContext,
+    repository_id: UUID,
+    query: str,
+    top_k: int = 8,
+) -> dict[str, Any]:
+    await require_workspace_role(db, actor, actor.workspace_id, WorkspaceRole.viewer)
+    repo = await db.get(Repository, repository_id)
+    if repo is None or repo.workspace_id != actor.workspace_id:
+        raise PermissionError("Repository is outside the authorized workspace")
+
+    from app.modules.retrieval.services.semantic import hybrid_code_search
+
+    results = await hybrid_code_search(
+        db,
+        query,
+        repository_id,
+        top_k=top_k,
+    )
+    return {
+        "repository_id": str(repo.id),
+        "repository_name": repo.name,
+        "query": query,
+        "items": results,
+    }
+
+
+async def read_workspace_repository_file(
+    db: AsyncSession,
+    actor: ActorContext,
+    repository_id: UUID,
+    file_path: str,
+    start_line: int | None = None,
+    end_line: int | None = None,
+) -> dict[str, Any]:
+    await require_workspace_role(db, actor, actor.workspace_id, WorkspaceRole.viewer)
+    repo = await db.get(Repository, repository_id)
+    if repo is None or repo.workspace_id != actor.workspace_id:
+        raise PermissionError("Repository is outside the authorized workspace")
+
+    from app.modules.agent.tools.codebase_tools import read_source_file_snippet_fn
+
+    return await read_source_file_snippet_fn(
+        str(repository_id),
+        file_path,
+        start_line=start_line,
+        end_line=end_line,
+        db=db,
+    )
+
+
 async def sync_workspace_repository(
     db: AsyncSession,
     actor: ActorContext,

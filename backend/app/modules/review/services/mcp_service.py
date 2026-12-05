@@ -40,12 +40,65 @@ async def list_workspace_pr_reviews(
                 "pr_url": review.pr_html_url,
                 "status": review.status,
                 "summary": review.summary,
+                "code_suggestions_count": len(getattr(review, "code_suggestions", None) or []),
                 "created_at": review.created_at.isoformat(),
             }
             for review, repository_name in result.all()
         ],
         "limit": limit,
         "offset": offset,
+    }
+
+
+async def get_workspace_pr_review_detail(
+    db: AsyncSession,
+    actor: ActorContext,
+    *,
+    review_id: UUID,
+) -> dict[str, Any]:
+    await require_workspace_role(db, actor, actor.workspace_id, WorkspaceRole.viewer)
+    row = (
+        await db.execute(
+            select(PRReview, Repository)
+            .join(Repository, PRReview.repository_id == Repository.id)
+            .where(PRReview.id == review_id)
+        )
+    ).first()
+    if row is None or row[1].workspace_id != actor.workspace_id:
+        raise PermissionError("PR review is outside the authorized workspace")
+
+    review, repo = row
+    findings = (
+        await db.execute(
+            select(PRReviewFinding)
+            .where(PRReviewFinding.pr_review_id == review.id)
+            .order_by(PRReviewFinding.created_at.asc())
+        )
+    ).scalars().all()
+    return {
+        "id": str(review.id),
+        "repository_id": str(repo.id),
+        "repository_name": repo.name,
+        "requirement_id": str(review.requirement_id) if review.requirement_id else None,
+        "pr_number": review.pr_number,
+        "pr_title": review.pr_title,
+        "pr_url": review.pr_html_url,
+        "status": review.status,
+        "summary": review.summary,
+        "code_suggestions": review.code_suggestions or [],
+        "findings": [
+            {
+                "id": str(f.id),
+                "severity": f.severity,
+                "category": f.category,
+                "file_path": f.file_path,
+                "line_number": f.line_number,
+                "message": f.message,
+                "suggestion": f.suggestion,
+            }
+            for f in findings
+        ],
+        "created_at": review.created_at.isoformat(),
     }
 
 

@@ -34,6 +34,12 @@ EXPECTED_TOOLS = {
     "send_agent_message",
     "decide_agent_approval",
     "get_workspace_job_status",
+    "search_workspace_code",
+    "read_repository_file",
+    "list_workspace_projects",
+    "list_project_documents",
+    "sync_all_jira_issues",
+    "get_workspace_pr_review",
 }
 
 

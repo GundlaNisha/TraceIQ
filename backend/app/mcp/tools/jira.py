@@ -9,6 +9,7 @@ from app.modules.jira.services.mcp_service import (
     import_workspace_jira_issue,
     post_workspace_jira_comment,
     search_workspace_jira_issues,
+    sync_all_workspace_jira_issues,
     sync_workspace_jira_requirement,
     transition_workspace_jira_issue,
 )
@@ -141,4 +142,20 @@ async def post_jira_comment(
             actor,
             requirement_id=uuid.UUID(requirement_id),
             comment_body=comment_body,
+        )
+
+
+async def sync_all_jira_issues(
+    workspace_id: str,
+    repository_id: str | None = None,
+    force: bool = True,
+) -> dict[str, Any]:
+    actor = get_actor_context(workspace_id)
+    require_scopes(actor, "write")
+    async with AsyncSessionLocal() as db:
+        return await sync_all_workspace_jira_issues(
+            db,
+            actor,
+            repository_id=uuid.UUID(repository_id) if repository_id else None,
+            force=force,
         )

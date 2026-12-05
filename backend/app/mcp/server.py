@@ -21,13 +21,20 @@ from app.mcp.tools.jira import (
     import_jira_issue,
     post_jira_comment,
     search_jira_issues,
+    sync_all_jira_issues,
     sync_jira_requirement,
     transition_jira_issue,
 )
 from app.mcp.tools.jobs import get_workspace_job_status
+from app.mcp.tools.projects import (
+    list_project_documents,
+    list_workspace_projects,
+)
 from app.mcp.tools.repositories import (
     list_workspace_repositories,
+    read_repository_file,
     reindex_workspace_repository,
+    search_workspace_code,
     sync_workspace_repository,
 )
 from app.mcp.tools.requirements import (
@@ -37,6 +44,7 @@ from app.mcp.tools.requirements import (
     update_requirement,
 )
 from app.mcp.tools.reviews import (
+    get_workspace_pr_review,
     list_workspace_pr_reviews,
     post_pr_review_comment_to_github,
     trigger_pr_review,
@@ -339,6 +347,42 @@ def _register_tools(server: MCPServer) -> None:
             get_workspace_job_status,
             "get_workspace_job_status",
             "Poll status for an analysis job, PR review, or repository sync/reindex job scoped to an authorized workspace.",
+            ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+        ),
+        (
+            search_workspace_code,
+            "search_workspace_code",
+            "Run sub-15ms hybrid RRF code search (pgvector + tsvector + AST) across an indexed workspace repository. Read-only.",
+            ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+        ),
+        (
+            read_repository_file,
+            "read_repository_file",
+            "Read source code lines for an indexed file in an authorized workspace repository. Read-only.",
+            ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+        ),
+        (
+            list_workspace_projects,
+            "list_workspace_projects",
+            "List multi-repo projects in an authorized workspace with linked repositories and central document counts. Read-only.",
+            ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+        ),
+        (
+            list_project_documents,
+            "list_project_documents",
+            "List central project documents (PRD/BRD/specs) and extracted text previews for a workspace project. Read-only.",
+            ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+        ),
+        (
+            sync_all_jira_issues,
+            "sync_all_jira_issues",
+            "Auto-import new Jira tickets across all Jira spaces and refresh existing Jira-linked requirements. Requires write scope and member role.",
+            ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True),
+        ),
+        (
+            get_workspace_pr_review,
+            "get_workspace_pr_review",
+            "Retrieve full details, grounded code_suggestions, and findings for a workspace PR review. Read-only.",
             ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
         ),
     ]

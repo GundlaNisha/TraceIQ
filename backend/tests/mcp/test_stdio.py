@@ -59,4 +59,10 @@ async def test_stdio_process_keeps_stdout_protocol_clean(tmp_path: Path) -> None
         "send_agent_message",
         "decide_agent_approval",
         "get_workspace_job_status",
+        "search_workspace_code",
+        "read_repository_file",
+        "list_workspace_projects",
+        "list_project_documents",
+        "sync_all_jira_issues",
+        "get_workspace_pr_review",
     }

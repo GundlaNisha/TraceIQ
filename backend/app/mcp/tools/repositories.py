@@ -6,7 +6,9 @@ from app.mcp.auth.actor import get_actor_context, require_scopes
 from app.mcp.policy.workspace import require_workspace_role
 from app.modules.repository.services.mcp_service import (
     list_workspace_repositories as list_repositories,
+    read_workspace_repository_file,
     reindex_workspace_repository as reindex_repository,
+    search_workspace_repository_code,
     sync_workspace_repository as sync_repository,
 )
 from app.modules.workspace.models.workspace import WorkspaceRole
@@ -44,3 +46,43 @@ async def reindex_workspace_repository(
     require_scopes(actor, "write")
     async with AsyncSessionLocal() as db:
         return await reindex_repository(db, actor, uuid.UUID(repository_id))
+
+
+async def search_workspace_code(
+    workspace_id: str,
+    repository_id: str,
+    query: str,
+    top_k: int = 8,
+) -> dict[str, Any]:
+    if not query.strip():
+        raise ValueError("query is required")
+    if not 1 <= top_k <= 25:
+        raise ValueError("top_k must be 1-25")
+
+    actor = get_actor_context(workspace_id)
+    async with AsyncSessionLocal() as db:
+        return await search_workspace_repository_code(
+            db, actor, uuid.UUID(repository_id), query.strip(), top_k=top_k
+        )
+
+
+async def read_repository_file(
+    workspace_id: str,
+    repository_id: str,
+    file_path: str,
+    start_line: int | None = None,
+    end_line: int | None = None,
+) -> dict[str, Any]:
+    if not file_path.strip():
+        raise ValueError("file_path is required")
+
+    actor = get_actor_context(workspace_id)
+    async with AsyncSessionLocal() as db:
+        return await read_workspace_repository_file(
+            db,
+            actor,
+            uuid.UUID(repository_id),
+            file_path.strip(),
+            start_line=start_line,
+            end_line=end_line,
+        )

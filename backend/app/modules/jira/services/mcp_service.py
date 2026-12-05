@@ -142,3 +142,29 @@ async def post_workspace_jira_comment(
         comment_body=comment_body,
     )
     return result.model_dump(mode="json")
+
+
+async def sync_all_workspace_jira_issues(
+    db: AsyncSession,
+    actor: ActorContext,
+    *,
+    repository_id: UUID | None = None,
+    force: bool = True,
+) -> dict[str, Any]:
+    await require_workspace_role(db, actor, actor.workspace_id, WorkspaceRole.member)
+    if repository_id is not None:
+        repo = await db.get(Repository, repository_id)
+        if repo is None or repo.workspace_id != actor.workspace_id:
+            raise PermissionError("Repository is outside the authorized workspace")
+    await _ensure_workspace_jira_integration(db, actor)
+
+    result = await jira_service.sync_all_jira_requirements(
+        db=db,
+        user_id=actor.user_id,
+        workspace_id=actor.workspace_id,
+        repo_id=repository_id,
+        force=force,
+    )
+    await cache.invalidate_workspace(actor.workspace_id, "jira")
+    await cache.invalidate_workspace(actor.workspace_id, "requirements")
+    return result.model_dump(mode="json")

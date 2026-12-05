@@ -6,6 +6,7 @@ from app.mcp.auth.actor import get_actor_context, require_scopes
 from app.mcp.policy.approval import issue_approval_challenge, verify_and_audit_approval
 from app.mcp.policy.workspace import require_workspace_role
 from app.modules.review.services.mcp_service import (
+    get_workspace_pr_review_detail,
     list_workspace_pr_reviews as list_reviews,
     post_workspace_pr_review_to_github,
     trigger_workspace_pr_review,
@@ -25,6 +26,15 @@ async def list_workspace_pr_reviews(
     async with AsyncSessionLocal() as db:
         await require_workspace_role(db, actor, actor.workspace_id, WorkspaceRole.viewer)
         return await list_reviews(db, actor, limit, offset)
+
+
+async def get_workspace_pr_review(
+    workspace_id: str,
+    review_id: str,
+) -> dict[str, Any]:
+    actor = get_actor_context(workspace_id)
+    async with AsyncSessionLocal() as db:
+        return await get_workspace_pr_review_detail(db, actor, review_id=uuid.UUID(review_id))
 
 
 async def trigger_pr_review(

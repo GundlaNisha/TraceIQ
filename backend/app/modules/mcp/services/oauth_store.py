@@ -196,7 +196,7 @@ class PostgresOAuthStore:
                 index_elements=[MCPOAuthClient.client_id],
                 set_={
                     **{k: v for k, v in values.items() if k != "client_id"},
-                    "updated_at": datetime.now(UTC),
+                    "updated_at": datetime.now(UTC).replace(tzinfo=None),
                 },
             )
         )

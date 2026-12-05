@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Cpu, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck, Activity } from "lucide-react";
 
-type ProviderName = "gemini" | "groq" | "opencode";
+type ProviderName = "gemini" | "groq" | "nvidia";
 
 export function MultiProviderVisual() {
   const [degradedProvider, setDegradedProvider] = useState<ProviderName | null>(null);
@@ -30,8 +30,8 @@ export function MultiProviderVisual() {
       badge: "Configured Provider",
     },
     {
-      id: "opencode",
-      name: "OpenCode Zen",
+      id: "nvidia",
+      name: "NVIDIA Build",
       model: "OpenAI-compatible endpoint",
       role: "Optional chat provider",
       badge: "Configured Provider",
@@ -42,8 +42,8 @@ export function MultiProviderVisual() {
     degradedProvider === "gemini"
       ? "Groq Cloud (Round-Robin Fallback)"
       : degradedProvider === "groq"
-        ? "OpenCode Zen (Failover Pool)"
-        : degradedProvider === "opencode"
+        ? "NVIDIA Build (Failover Pool)"
+        : degradedProvider === "nvidia"
           ? "Google Gemini (Primary Restored)"
           : "Round-Robin Balanced (All 3 Providers Active)";
 
@@ -107,7 +107,7 @@ export function MultiProviderVisual() {
           {providers.map((p, idx) => {
             const xPos = 240 + idx * 145;
             const isCooling = degradedProvider === p.id;
-            const isTarget = (!degradedProvider && idx === 0) || (degradedProvider === "gemini" && idx === 1) || (degradedProvider === "groq" && idx === 2) || (degradedProvider === "opencode" && idx === 0);
+            const isTarget = (!degradedProvider && idx === 0) || (degradedProvider === "gemini" && idx === 1) || (degradedProvider === "groq" && idx === 2) || (degradedProvider === "nvidia" && idx === 0);
 
             return (
               <g key={p.id}>

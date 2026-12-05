@@ -102,7 +102,7 @@ export function ArchitectureDoc() {
             </div>
             <h3 className="font-serif font-bold text-lg text-[#111111]">AST, Agent &amp; Multi-Provider AI</h3>
             <p className="text-xs sm:text-sm text-[#555E6D] leading-relaxed">
-              Executes Tree-sitter multi-language parsing, constructs 2-hop dependency graphs, runs stateful LangGraph agents with HITL gates, and routes LLM calls round-robin across Gemini, Groq, and OpenCode Zen with instant failover.
+              Executes Tree-sitter multi-language parsing, constructs 2-hop dependency graphs, runs stateful LangGraph agents with HITL gates, and routes LLM calls round-robin across Gemini, NVIDIA Build, and Groq with instant failover.
             </p>
             <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] font-mono text-purple-700">
               <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />

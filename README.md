@@ -135,8 +135,8 @@ $$RRF(d) = \sum_{m \in M} \frac{1}{k + r_m(d)} \quad (k = 60)$$
 - **Real-Time SSE Streaming & Dynamic Titling**: Streams tokens, structured GFM tables, syntax-highlighted code blocks, and tool execution logs over Server-Sent Events (`/api/v1/agent/sessions/{id}/stream`) with automated session titles (`title_generator.py`) and inline renaming.
 
 ### 12. Multi-Provider AI Router & Health Telemetry
-- **Round-Robin Load Balancing & Instant Failover**: `MultiProviderRouter` (`app/ai/providers/multi_provider.py`) balances requests across **Google Gemini**, **Groq**, and **OpenCode Zen** with automatic cooldown recovery on 429/transient errors.
-- **Embedding Fallback & Observability**: Combines Google Gemini `gemini-embedding-2` 384-dimensional embeddings with OpenCode embedding fallback and exposes real-time provider telemetry at `GET /api/v1/health/ai`.
+- **Round-Robin Load Balancing & Instant Failover**: `MultiProviderRouter` (`app/ai/providers/multi_provider.py`) balances requests across **Google Gemini (`gemini-3.5-flash-lite`)**, **NVIDIA Build (`z-ai/glm-5.3-flash`)**, and **Groq** with automatic cooldown recovery on 429/transient errors.
+- **Embedding Fallback & Observability**: Combines Google Gemini `gemini-embedding-2` 384-dimensional embeddings with NVIDIA Build / custom endpoint fallback and exposes real-time provider telemetry at `GET /api/v1/health/ai`.
 - **Reduced Repeat Work**: Repository indexing uses file-content hashes to skip unchanged files, and AI review dispatch reuses available impact context and limits repeated work where possible.
 
 ### 13. Traceability Matrix, Caching & Public Pages
@@ -180,8 +180,8 @@ graph TD
         Jobs[In-Process Jobs on Render Free / Optional Celery]
         LG[LangGraph AI Coding Agent]
         TS[Tree-sitter AST Multi-Language Parser]
-        GeminiEmb[Google Gemini Embedding 2 + OpenCode]
-        LLM[MultiProviderRouter: Gemini / Groq / OpenCode]
+        GeminiEmb[Google Gemini Embedding 2 + NVIDIA Build]
+        LLM[MultiProviderRouter: Gemini / NVIDIA Build / Groq]
     end
 
     subgraph External Ecosystem ["External Ecosystem"]
@@ -294,7 +294,7 @@ TraceIQ/
 │   │   │   ├── context/             # Code chunk context formatters
 │   │   │   ├── parsers/             # Pydantic structured output models
 │   │   │   ├── prompts/             # Domain prompts (impact, review, pr_draft)
-│   │   │   └── providers/           # MultiProviderRouter (Gemini, Groq, OpenCode Zen)
+│   │   │   └── providers/           # MultiProviderRouter (Gemini, NVIDIA Build, Groq)
 │   │   ├── core/                    # Settings, Fernet crypto, Redis CacheService, deps, exceptions
 │   │   ├── db/                      # SQLAlchemy async engine, base models, mixins
 │   │   ├── integrations/            # External API clients

@@ -143,7 +143,7 @@ curl -X POST "http://localhost:8000/api/v1/agent/sessions/$SESSION_ID/approvals/
           Multi-Provider AI Router &amp; Automatic Failover
         </h2>
         <p>
-          Implemented in <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-xs">backend/app/ai/providers/multi_provider.py</code>, TraceIQ eliminates single-vendor API bottlenecks by rotating healthy providers round-robin across <strong>Google Gemini</strong>, <strong>Groq</strong>, and <strong>OpenCode Zen</strong> with automatic cooldown windows on rate limits or transient outages.
+          Implemented in <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-xs">backend/app/ai/providers/multi_provider.py</code>, TraceIQ eliminates single-vendor API bottlenecks by rotating healthy providers round-robin across <strong>Google Gemini</strong>, <strong>NVIDIA Build (<code>z-ai/glm-5.3-flash</code>)</strong>, and <strong>Groq</strong> with automatic cooldown windows on rate limits or transient outages.
         </p>
 
         <MultiProviderVisual />

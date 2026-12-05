@@ -108,7 +108,7 @@ const SEARCH_INDEX: SearchDocResult[] = [
     category: "Core Engines",
     title: "Multi-Provider AI Router & Automatic Failover",
     snippet: "Configured provider strategy, model settings, cooldowns, and fallback across Gemini, Groq, and OpenAI-compatible endpoints.",
-    keywords: ["multi provider", "gemini", "groq", "opencode", "failover", "round robin", "health ai"],
+    keywords: ["multi provider", "gemini", "groq", "nvidia", "failover", "round robin", "health ai"],
   },
   {
     sectionId: "jira-integration",

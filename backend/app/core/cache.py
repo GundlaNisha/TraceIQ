@@ -69,6 +69,18 @@ class CacheService:
             self._client = aioredis.from_url(settings.redis_url, **extra_kwargs)
         return self._client
 
+    async def ping(self) -> bool:
+        """Probe Redis reachability via the pooled client. Never raises."""
+        try:
+            await self._get_client().ping()
+            self._is_connected = True
+            return True
+        except Exception as e:
+            if self._is_connected:
+                logger.warning("Redis cache PING failed (%s).", type(e).__name__)
+                self._is_connected = False
+            return False
+
     async def get(self, key: str) -> Any | None:
         """Retrieve a cached JSON value by key. Returns None on cache miss or Redis error."""
         full_key = f"{self._prefix}{key}"

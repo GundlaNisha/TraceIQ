@@ -16,6 +16,9 @@ const isPublicRoute = createRouteMatcher([
   '/icon.png',
   '/logo.png',
   '/favicon.ico',
+  '/api/health',
+  '/api/v1/health/liveness',
+  '/api/v1/health/readiness',
 ]);
 
 export default clerkMiddleware(async (auth, req) => {

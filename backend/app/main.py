@@ -1,8 +1,6 @@
 import asyncio
 import logging
-import time
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
@@ -10,7 +8,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from alembic.config import Config
 from alembic import command
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -28,6 +25,7 @@ from app.modules.github.routes.callback import router as github_callback_router
 from app.modules.github.routes.checks import router as github_checks_router
 from app.modules.github.routes.prs import router as github_prs_router
 from app.modules.github.routes.webhook import router as github_webhook_router
+from app.modules.health.routes.health import check_readiness
 from app.modules.health.routes.health import router as health_router
 from app.modules.impact.routes.analysis import router as analysis_router
 from app.modules.agent.routes.agent_router import router as agent_router
@@ -43,7 +41,6 @@ from app.modules.project.routes import router as project_router
 
 logger = logging.getLogger(__name__)
 
-_START_TIME = time.time()
 settings.validate_api_production_config()
 mcp_server = create_mcp_server() if settings.mcp_server_enabled else None
 
@@ -219,49 +216,16 @@ async def root() -> dict[str, Any]:
 
 
 @app.get("/health", summary="Service Health Check", tags=["health"])
-async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-    services: dict[str, str] = {}
-    is_healthy = True
-
-    # 1. Database Connectivity Probe
-    if settings.database_url:
-        try:
-            await db.execute(text("SELECT 1"))
-            services["database"] = "healthy"
-        except Exception:
-            services["database"] = "unhealthy"
-            is_healthy = False
-    else:
-        services["database"] = "not_configured"
-
-    # 2. Redis Connection Probe
-    if settings.use_celery and not settings.is_celery_eager and settings.redis_url:
-        try:
-            import redis.asyncio as aioredis
-
-            r = aioredis.from_url(settings.redis_url, socket_timeout=2.0)
-            await r.ping()
-            await r.aclose()
-            services["redis"] = "healthy"
-        except Exception:
-            services["redis"] = "unhealthy"
-            if not getattr(settings, "celery_always_eager", False):
-                is_healthy = False
-    else:
-        services["redis"] = "not_used"
-
-    uptime_seconds = int(time.time() - _START_TIME)
-
-    return {
-        "status": "healthy" if is_healthy else "degraded",
-        "version": "1.0.0",
-        "uptime_seconds": uptime_seconds,
-        "timestamp": datetime.now(UTC).isoformat(),
-        "services": services,
-        "celery": {
-            "always_eager": getattr(settings, "is_celery_eager", False),
-        },
-    }
+async def health(db: AsyncSession = Depends(get_db)) -> Any:
+    """Public binary readiness probe (full breakdown: GET /api/v1/health)."""
+    ready = await check_readiness(db)
+    return JSONResponse(
+        content={"status": "ready" if ready else "not_ready"},
+        status_code=status.HTTP_200_OK
+        if ready
+        else status.HTTP_503_SERVICE_UNAVAILABLE,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.api_route("/api/machines/host/sync", methods=["GET", "POST", "OPTIONS"])

@@ -1,20 +1,132 @@
+"""Tiered health endpoints.
+
+- Liveness (public): minimal ``{"status": "alive"}`` with no dependency
+  checks and no internal detail, safe for container/LB probes.
+- Readiness (public): binary ``ready`` / ``not_ready`` based only on the
+  critical dependencies (database, and Redis when Celery is not eager).
+  Service names, versions, and errors are never exposed publicly.
+- Comprehensive (authenticated): full per-service breakdown for operators.
+  Values are coarse status strings only (``healthy`` / ``unhealthy`` /
+  ``configured`` / ``not_configured`` / ``eager`` / ``degraded``) — no URLs,
+  hosts, credentials, bucket names, provider models, or error text.
+"""
+
+import asyncio
+import logging
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import cache
 from app.core.config import settings
 from app.core.deps import get_current_user
 from app.db.session import get_db
+from app.integrations.storage.object_storage import check_object_storage_health
 from app.modules.auth.models.user import User
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/health", tags=["health"])
 
 _START_TIME = time.time()
+
+_CHECK_TIMEOUT_SECONDS = 2.0
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+async def _database_status(db: AsyncSession) -> str:
+    if not settings.database_url:
+        return "not_configured"
+    try:
+        await asyncio.wait_for(
+            db.execute(text("SELECT 1")), timeout=_CHECK_TIMEOUT_SECONDS
+        )
+        return "healthy"
+    except Exception as exc:
+        logger.warning("Health database probe failed (%s).", type(exc).__name__)
+        return "unhealthy"
+
+
+async def _redis_status() -> str:
+    if not settings.redis_url:
+        return "not_configured"
+    try:
+        reachable = await asyncio.wait_for(
+            cache.ping(), timeout=_CHECK_TIMEOUT_SECONDS
+        )
+    except Exception as exc:
+        logger.warning("Health redis probe failed (%s).", type(exc).__name__)
+        return "unhealthy"
+    return "healthy" if reachable else "unhealthy"
+
+
+def _celery_status(redis_status: str) -> str:
+    if settings.is_celery_eager:
+        return "eager"
+    return "healthy" if redis_status == "healthy" else "unhealthy"
+
+
+def _ai_status() -> str:
+    try:
+        from app.ai.providers.multi_provider import ai_router
+
+        providers = ai_router.get_status()["providers"]
+    except Exception as exc:
+        logger.warning("Health AI probe failed (%s).", type(exc).__name__)
+        return "unhealthy"
+    if not any(p["configured"] for p in providers.values()):
+        return "not_configured"
+    return "healthy" if any(p["healthy"] for p in providers.values()) else "degraded"
+
+
+async def _frontend_status() -> str:
+    """Probe the operator-configured frontend URL (never user input)."""
+    if not settings.frontend_url:
+        return "not_configured"
+    parsed = urlparse(settings.frontend_url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+    ):
+        return "unhealthy"
+    try:
+        async with httpx.AsyncClient(
+            timeout=_CHECK_TIMEOUT_SECONDS, follow_redirects=False
+        ) as client:
+            response = await client.get(
+                f"{settings.frontend_url.rstrip('/')}/api/health"
+            )
+        return "healthy" if response.status_code == status.HTTP_200_OK else "unhealthy"
+    except Exception as exc:
+        logger.warning("Health frontend probe failed (%s).", type(exc).__name__)
+        return "unhealthy"
+
+
+def _configured_status(values: Iterable[str]) -> str:
+    present = [bool(v and v.strip()) for v in values]
+    if all(present):
+        return "configured"
+    if not any(present):
+        return "not_configured"
+    return "unhealthy"
+
+
+async def check_readiness(db: AsyncSession) -> bool:
+    """Critical-dependency readiness shared by the public probe endpoints."""
+    database, redis = await asyncio.gather(_database_status(db), _redis_status())
+    if database != "healthy":
+        return False
+    return settings.is_celery_eager or redis == "healthy"
 
 
 @router.get("", summary="Comprehensive Service Health Check")
@@ -22,58 +134,92 @@ async def health_check(
     _current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Production health check probe for load balancers, container orchestrators,
+    """Authenticated operator view of every service this deployment uses.
 
-    and uptime monitoring agents.
+    Only coarse status strings are returned. External SaaS integrations
+    (Clerk, GitHub, Jira) are reported as ``configured`` rather than live
+    pinged, avoiding third-party calls, credential use, and latency here.
     """
-    services_status: dict[str, str] = {}
-    is_healthy = True
+    database, redis, object_storage, frontend = await asyncio.gather(
+        _database_status(db),
+        _redis_status(),
+        check_object_storage_health(),
+        _frontend_status(),
+    )
+    services_status: dict[str, str] = {
+        "backend": "healthy",
+        "frontend": frontend,
+        "database": database,
+        "redis": redis,
+        "celery": _celery_status(redis),
+        "object_storage": object_storage,
+        "ai": _ai_status(),
+        "clerk": _configured_status(
+            (settings.clerk_jwks_url, settings.clerk_jwt_issuer)
+        ),
+        "github": _configured_status(
+            (
+                settings.github_app_id,
+                settings.github_private_key,
+                settings.github_webhook_secret,
+            )
+        ),
+        "jira": _configured_status(
+            (
+                settings.jira_oauth_client_id,
+                settings.jira_oauth_client_secret,
+                settings.jira_oauth_redirect_uri,
+            )
+        ),
+    }
 
-    # 1. Database Connectivity Probe
-    try:
-        await db.execute(text("SELECT 1"))
-        services_status["database"] = "healthy"
-    except Exception:
-        services_status["database"] = "unhealthy"
-        is_healthy = False
+    critical_failed = database != "healthy" or (
+        not settings.is_celery_eager and redis != "healthy"
+    )
+    optional_failed = any(
+        services_status[name] in {"unhealthy", "degraded"}
+        for name in ("frontend", "object_storage", "ai", "clerk", "github", "jira")
+    )
 
-    # 2. Redis Connection Probe
-    if settings.redis_url:
-        try:
-            import redis.asyncio as aioredis
-
-            r = aioredis.from_url(settings.redis_url, socket_timeout=2.0)
-            await r.ping()
-            await r.aclose()
-            services_status["redis"] = "healthy"
-        except Exception:
-            services_status["redis"] = "unhealthy"
-            # Non-fatal if eager execution is enabled, but report status
-            if not getattr(settings, "celery_always_eager", False):
-                is_healthy = False
+    if critical_failed:
+        overall, status_code = "unhealthy", status.HTTP_503_SERVICE_UNAVAILABLE
+    elif optional_failed:
+        overall, status_code = "degraded", status.HTTP_200_OK
     else:
-        services_status["redis"] = "not_configured"
-
-    uptime_seconds = int(time.time() - _START_TIME)
+        overall, status_code = "healthy", status.HTTP_200_OK
 
     response_payload = {
-        "status": "healthy" if is_healthy else "degraded",
+        "status": overall,
         "version": "1.0.0",
-        "uptime_seconds": uptime_seconds,
+        "uptime_seconds": int(time.time() - _START_TIME),
         "timestamp": datetime.now(UTC).isoformat(),
         "services": services_status,
     }
 
-    status_code = (
-        status.HTTP_200_OK if is_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(
+        content=response_payload, status_code=status_code, headers=_NO_STORE
     )
-    return JSONResponse(content=response_payload, status_code=status_code)
 
 
 @router.get("/liveness", summary="Quick Liveness Probe")
 async def liveness_probe() -> dict[str, str]:
     """Lightweight probe for Kubernetes/ECS liveness checks."""
     return {"status": "alive"}
+
+
+@router.get("/readiness", summary="Public Readiness Probe")
+async def readiness_probe(
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Binary readiness for load balancers — reveals no internal detail."""
+    ready = await check_readiness(db)
+    return JSONResponse(
+        content={"status": "ready" if ready else "not_ready"},
+        status_code=status.HTTP_200_OK
+        if ready
+        else status.HTTP_503_SERVICE_UNAVAILABLE,
+        headers=_NO_STORE,
+    )
 
 
 @router.get("/ai", summary="AI Multi-Provider Status and Telemetry")

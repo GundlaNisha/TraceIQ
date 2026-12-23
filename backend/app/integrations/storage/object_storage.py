@@ -63,6 +63,51 @@ def _local_target(storage_key: str) -> Path:
     return target
 
 
+def _object_storage_health_client():
+    endpoint = urlparse(settings.object_storage_endpoint_url)
+    if endpoint.scheme != "https" or not endpoint.netloc:
+        raise RuntimeError("Object storage endpoint must be an HTTPS URL")
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.object_storage_endpoint_url.rstrip("/"),
+        aws_access_key_id=settings.object_storage_access_key_id,
+        aws_secret_access_key=settings.object_storage_secret_access_key,
+        region_name=settings.object_storage_region,
+        config=Config(
+            connect_timeout=2,
+            read_timeout=3,
+            retries={"max_attempts": 1},
+            s3={"addressing_style": "path"},
+        ),
+    )
+
+
+async def check_object_storage_health() -> str:
+    """Return only a coarse status string for health reporting.
+
+    Never exposes the endpoint, bucket, credentials, or upstream errors.
+    """
+    try:
+        configured = _object_storage_configured()
+    except Exception:
+        return "unhealthy"
+    if configured:
+
+        def _head_bucket() -> None:
+            _object_storage_health_client().head_bucket(
+                Bucket=settings.object_storage_bucket_name
+            )
+
+        try:
+            await asyncio.wait_for(asyncio.to_thread(_head_bucket), timeout=3.0)
+            return "healthy"
+        except Exception:
+            return "unhealthy"
+    if settings.allow_local_snapshot_storage:
+        return "healthy" if Path(settings.snapshot_dir).is_dir() else "unhealthy"
+    return "not_configured"
+
+
 async def upload_tarball(file_path: str, destination_key: str) -> str:
     """Store a repository snapshot in Neon Object Storage or an allowed local directory."""
     key = _safe_storage_key(destination_key)

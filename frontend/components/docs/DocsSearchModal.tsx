@@ -181,18 +181,32 @@ const SEARCH_INDEX: SearchDocResult[] = [
     keywords: ["contributing", "development", "tests", "pytest", "vitest", "ruff", "lint"],
   },
   {
+    sectionId: "api-reference",
+    category: "API Reference",
+    title: "Tiered Health Endpoints & Operator Metrics",
+    snippet: "Public /liveness, /readiness, /health, and /api/health probes plus authenticated /api/v1/health, /ai, and /metrics endpoints.",
+    keywords: ["health", "liveness", "readiness", "metrics", "probes", "monitoring", "uptime"],
+  },
+  {
     sectionId: "deployment",
     category: "DevOps & Production",
-    title: "Docker & Production Deployment",
-    snippet: "Docker deployment, PostgreSQL with pgvector, Render in-process jobs, optional Celery workers, private Neon Object Storage, and security settings.",
-    keywords: ["deployment", "docker", "production", "neon", "supabase", "scaling", "security"],
+    title: "Docker, Split Celery Queues, DLQ & Production Deployment",
+    snippet: "Non-root Docker containers, migrate CLI, split queues (indexing, sync, impact, ai_reviews, maintenance), failed_tasks DLQ, and stale-job reaper.",
+    keywords: ["deployment", "docker", "production", "neon", "celery", "dlq", "queues", "reaper", "beat", "migrations", "scaling"],
+  },
+  {
+    sectionId: "deployment",
+    category: "DevOps & Production",
+    title: "Observability, Webhook Inbox & Rate Limiting",
+    snippet: "Structured JSON logs, X-Request-ID correlation, secret scrubbing, optional Sentry/OTel hooks, webhook_deliveries dedup, and Redis Lua rate limiting.",
+    keywords: ["observability", "logging", "json", "request id", "sentry", "otel", "webhook inbox", "deduplication", "rate limit", "429", "security"],
   },
   {
     sectionId: "troubleshooting",
     category: "Support",
     title: "Troubleshooting & FAQ",
-    snippet: "Common setup issues, pgvector extension errors, background job configuration, and FAQ solutions.",
-    keywords: ["troubleshooting", "errors", "issues", "faq", "pgvector", "celery error"],
+    snippet: "Common setup issues, pgvector extension errors, HTTP 429 rate limits, 503 readiness checks, stuck jobs, and FAQ solutions.",
+    keywords: ["troubleshooting", "errors", "issues", "faq", "pgvector", "celery error", "429", "503", "stuck jobs"],
   },
 ];
 
@@ -235,32 +249,32 @@ export function DocsSearchModal({ open, onOpenChange, onSelectSection }: Props) 
     : SEARCH_INDEX.slice(0, 6);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-20 px-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-[#1B2A4A]/20 w-full max-w-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 bg-[#040c22]/65 backdrop-blur-sm flex items-start justify-center pt-20 px-4">
+      <div className="bg-white rounded-2xl shadow-[0_24px_60px_rgba(4,12,34,0.28)] border border-[#d6e2f3] w-full max-w-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in fade-in zoom-in-95 duration-150">
         
         {/* Search Input Bar */}
-        <div className="p-4 border-b border-[#1B2A4A]/10 flex items-center gap-3">
-          <Search className="w-5 h-5 text-muted-foreground shrink-0" />
+        <div className="p-4 border-b border-[#d6e2f3] flex items-center gap-3">
+          <Search className="w-5 h-5 text-[#2f6bff] shrink-0" />
           <input
             autoFocus
             type="text"
             placeholder="Search documentation, concepts, API endpoints..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="flex-1 bg-transparent text-sm text-[#111111] placeholder:text-muted outline-none"
+            className="flex-1 bg-transparent text-sm text-[#081226] placeholder:text-[#56688a] outline-none"
           />
           <button
             onClick={() => onOpenChange(false)}
-            className="p-1 rounded-md text-muted hover:text-foreground hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-[#56688a] hover:text-[#081226] hover:bg-[#eaf1fc] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Results List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-1.5 divide-y divide-[#1B2A4A]/5">
+        <div className="flex-1 overflow-y-auto p-3 space-y-1.5 divide-y divide-[#d6e2f3]/60">
           {filtered.length === 0 ? (
-            <div className="py-12 text-center text-xs text-muted">
+            <div className="py-12 text-center text-xs text-[#56688a]">
               No documentation found matching &quot;{query}&quot;
             </div>
           ) : (
@@ -271,30 +285,30 @@ export function DocsSearchModal({ open, onOpenChange, onSelectSection }: Props) 
                   onSelectSection(item.sectionId);
                   onOpenChange(false);
                 }}
-                className="pt-1.5 first:pt-0 p-3 rounded-xl hover:bg-[#F8F6F2] cursor-pointer transition-colors group flex items-center justify-between"
+                className="pt-1.5 first:pt-0 p-3 rounded-xl hover:bg-[#f4f8fe] cursor-pointer transition-colors group flex items-center justify-between"
               >
-                <div className="space-y-0.5 max-w-lg">
+                <div className="space-y-1 max-w-lg">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-accent bg-accent/10 px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-[family-name:var(--landing-mono)] font-semibold uppercase tracking-[0.08em] text-[#2f6bff] bg-[#eaf1fc] px-2 py-0.5 rounded-md">
                       {item.category}
                     </span>
-                    <h4 className="font-serif font-bold text-sm text-[#111111] group-hover:text-accent transition-colors">
+                    <h4 className="font-[family-name:var(--landing-display)] font-semibold text-sm text-[#081226] group-hover:text-[#2f6bff] transition-colors">
                       {item.title}
                     </h4>
                   </div>
-                  <p className="text-xs text-[#6B7280] line-clamp-1">
+                  <p className="text-xs text-[#56688a] line-clamp-1">
                     {item.snippet}
                   </p>
                 </div>
-                <ArrowRight className="w-4 h-4 text-muted opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2" />
+                <ArrowRight className="w-4 h-4 text-[#56688a] group-hover:text-[#2f6bff] opacity-0 group-hover:opacity-100 transition-all shrink-0 ml-2" />
               </div>
             ))
           )}
         </div>
 
         {/* Footer info */}
-        <div className="px-4 py-2.5 bg-[#F8F6F2] border-t border-[#1B2A4A]/10 flex items-center justify-between text-[11px] text-[#6B7280] font-mono">
-          <span>Press <strong>ESC</strong> to close</span>
+        <div className="px-4 py-2.5 bg-[#f4f8fe] border-t border-[#d6e2f3] flex items-center justify-between text-[11px] text-[#56688a] font-[family-name:var(--landing-mono)]">
+          <span>Press <strong className="text-[#081226]">ESC</strong> to close</span>
           <span>{SEARCH_INDEX.length} documentation topics</span>
         </div>
 

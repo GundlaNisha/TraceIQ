@@ -12,22 +12,22 @@ export function CoreConceptsDoc() {
       
       {/* Title & Introduction */}
       <div>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent/10 text-accent font-mono text-[11px] font-bold uppercase tracking-wider mb-3">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#eaf1fc] text-[#2f6bff] border border-[#d6e2f3] font-[family-name:var(--landing-mono)] text-[11px] font-bold uppercase tracking-wider mb-3">
           Documentation // Core Concepts
         </div>
-        <h1 id="core-concepts" className="text-3xl sm:text-5xl font-serif font-bold text-[#111111] tracking-tight">
+        <h1 id="core-concepts" className="text-3xl sm:text-5xl font-[family-name:var(--landing-display)] font-bold text-[#081226] tracking-tight">
           Core Concepts &amp; Intelligence Engines
         </h1>
-        <p className="mt-4 text-base sm:text-lg text-[#555E6D] leading-relaxed">
+        <p className="mt-4 text-base sm:text-lg text-[#56688a] leading-relaxed">
           Deep dive into the structural parsing, mathematical fusion, graph algorithms, and autonomous review pipelines powering TraceIQ.
         </p>
       </div>
 
-      <hr className="border-[#1B2A4A]/10" />
+      <hr className="border-[#d6e2f3]" />
 
       {/* 1. AST Parsing & Semantic Chunking */}
       <section className="space-y-4">
-        <h2 id="ast-parsing" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="ast-parsing" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           1. AST Parsing &amp; Hierarchical Context Breadcrumbs
         </h2>
         <p>
@@ -51,14 +51,14 @@ async def validate_session(token: str) -> Session:
           filename="Context Injected Code Chunk"
         />
 
-        <p className="text-xs sm:text-sm text-[#555E6D]">
+        <p className="text-xs sm:text-sm text-[#56688a]">
           This breadcrumb ensures vector embeddings capture the structural role of the function (e.g. knowing that <code>validate_session</code> belongs to <code>TokenGuard</code> within <code>auth/guard.py</code>).
         </p>
       </section>
 
       {/* 2. Hybrid Search (RRF) */}
       <section className="space-y-4 pt-2">
-        <h2 id="hybrid-rrf-search" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="hybrid-rrf-search" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           2. Hybrid Search with Reciprocal Rank Fusion (RRF)
         </h2>
         <p>
@@ -71,7 +71,7 @@ async def validate_session(token: str) -> Session:
 
       {/* 3. 2-Hop Blast Radius */}
       <section className="space-y-4 pt-2">
-        <h2 id="blast-radius-analysis" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="blast-radius-analysis" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           3. 2-Hop Graph Blast Radius Analysis
         </h2>
         <p>
@@ -79,35 +79,35 @@ async def validate_session(token: str) -> Session:
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-          <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 shadow-sm space-y-1">
+          <div className="p-4 rounded-xl bg-white border border-[#d6e2f3] shadow-sm space-y-1">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span className="font-mono text-xs font-bold text-rose-700">Seed Candidates</span>
+              <span className="font-[family-name:var(--landing-mono)] text-xs font-bold text-rose-700">Seed Candidates</span>
             </div>
-            <div className="font-serif font-bold text-sm text-[#111111]">Depth 0</div>
-            <p className="text-xs text-[#555E6D]">
+            <div className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">Depth 0</div>
+            <p className="text-xs text-[#56688a]">
               Functions directly matching the requirement semantics retrieved via RRF fusion.
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 shadow-sm space-y-1">
+          <div className="p-4 rounded-xl bg-white border border-[#d6e2f3] shadow-sm space-y-1">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-              <span className="font-mono text-xs font-bold text-amber-700">Direct Callers</span>
+              <span className="font-[family-name:var(--landing-mono)] text-xs font-bold text-amber-700">Direct Callers</span>
             </div>
-            <div className="font-serif font-bold text-sm text-[#111111]">1-Hop Traversal</div>
-            <p className="text-xs text-[#555E6D]">
+            <div className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">1-Hop Traversal</div>
+            <p className="text-xs text-[#56688a]">
               Upstream files and services that directly invoke the seed candidate methods.
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-white border border-[#1B2A4A]/15 shadow-sm space-y-1">
+          <div className="p-4 rounded-xl bg-white border border-[#d6e2f3] shadow-sm space-y-1">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#1B2A4A]" />
-              <span className="font-mono text-xs font-bold text-[#1B2A4A]">Transitive Blast Radius</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-[#2f6bff]" />
+              <span className="font-[family-name:var(--landing-mono)] text-xs font-bold text-[#081226]">Transitive Blast Radius</span>
             </div>
-            <div className="font-serif font-bold text-sm text-[#111111]">2-Hop Traversal</div>
-            <p className="text-xs text-[#555E6D]">
+            <div className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">2-Hop Traversal</div>
+            <p className="text-xs text-[#56688a]">
               Second-degree caller chains and shared service contracts that might break transitively.
             </p>
           </div>
@@ -116,7 +116,7 @@ async def validate_session(token: str) -> Session:
 
       {/* 4. Automated PR Reviews */}
       <section className="space-y-4 pt-2">
-        <h2 id="automated-pr-reviews" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="automated-pr-reviews" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           4. Autonomous Pull Request Review Engine
         </h2>
         <p>
@@ -134,7 +134,7 @@ async def validate_session(token: str) -> Session:
 
       {/* 5. Live GitHub CI Checks & Correlation Engine */}
       <section className="space-y-4 pt-2">
-        <h2 id="ci-correlation-engine" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="ci-correlation-engine" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           5. Live GitHub CI Checks &amp; Blast-Radius Correlation Engine
         </h2>
         <p>
@@ -145,10 +145,10 @@ async def validate_session(token: str) -> Session:
           <div className="p-4 rounded-xl bg-white border border-emerald-500/30 shadow-xs space-y-1.5">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <span className="font-mono text-xs font-bold text-emerald-700">Verdict: Clean</span>
+              <span className="font-[family-name:var(--landing-mono)] text-xs font-bold text-emerald-700">Verdict: Clean</span>
             </div>
-            <div className="font-serif font-bold text-sm text-[#111111]">All Checks Passing</div>
-            <p className="text-xs text-[#555E6D]">
+            <div className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">All Checks Passing</div>
+            <p className="text-xs text-[#56688a]">
               All GitHub Actions check runs succeeded for the PR head commit.
             </p>
           </div>
@@ -156,10 +156,10 @@ async def validate_session(token: str) -> Session:
           <div className="p-4 rounded-xl bg-white border border-rose-500/30 shadow-xs space-y-1.5">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <span className="font-mono text-xs font-bold text-rose-700">Verdict: In Scope</span>
+              <span className="font-[family-name:var(--landing-mono)] text-xs font-bold text-rose-700">Verdict: In Scope</span>
             </div>
-            <div className="font-serif font-bold text-sm text-[#111111]">Blast Radius Failure</div>
-            <p className="text-xs text-[#555E6D]">
+            <div className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">Blast Radius Failure</div>
+            <p className="text-xs text-[#56688a]">
               One or more failing checks directly overlap files or symbols predicted in TraceIQ&apos;s impact blast radius.
             </p>
           </div>
@@ -167,10 +167,10 @@ async def validate_session(token: str) -> Session:
           <div className="p-4 rounded-xl bg-white border border-amber-500/30 shadow-xs space-y-1.5">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-              <span className="font-mono text-xs font-bold text-amber-700">Verdict: Unrelated</span>
+              <span className="font-[family-name:var(--landing-mono)] text-xs font-bold text-amber-700">Verdict: Unrelated</span>
             </div>
-            <div className="font-serif font-bold text-sm text-[#111111]">Isolated CI Failure</div>
-            <p className="text-xs text-[#555E6D]">
+            <div className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">Isolated CI Failure</div>
+            <p className="text-xs text-[#56688a]">
               Failing checks do not intersect with touched or impacted files (e.g. global lint error, flaky third-party service).
             </p>
           </div>
@@ -201,7 +201,7 @@ def correlate_ci_with_blast_radius(checks, impacted_files):
 
       {/* 6. Repository Actions Health & CI Reliability Analytics */}
       <section className="space-y-4 pt-2">
-        <h2 id="actions-health-analytics" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="actions-health-analytics" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           6. GitHub Actions Health &amp; CI Reliability Analytics
         </h2>
         <p>
@@ -216,16 +216,16 @@ def correlate_ci_with_blast_radius(checks, impacted_files):
 
       {/* 7. Multi-Tenant Workspaces & RBAC Matrix */}
       <section className="space-y-4 pt-2">
-        <h2 id="workspaces-and-rbac" className="text-2xl sm:text-3xl font-serif font-bold text-[#111111] pb-2 border-b border-[#1B2A4A]/10">
+        <h2 id="workspaces-and-rbac" className="text-2xl sm:text-3xl font-[family-name:var(--landing-display)] font-bold text-[#081226] pb-2 border-b border-[#d6e2f3]">
           7. Multi-Tenant Workspaces &amp; RBAC Security Matrix
         </h2>
         <p>
           Every developer receives an isolated Personal Workspace upon sign-up, while organizations can create collaborative Team Workspaces with Role-Based Access Control:
         </p>
 
-        <div className="overflow-x-auto border border-[#1B2A4A]/15 rounded-xl bg-white shadow-xs">
-          <table className="w-full text-left text-xs font-mono">
-            <thead className="bg-[#F8F6F2] border-b border-[#1B2A4A]/10 text-[#555E6D] uppercase text-[10px]">
+        <div className="overflow-x-auto border border-[#d6e2f3] rounded-xl bg-white shadow-xs">
+          <table className="w-full text-left text-xs font-[family-name:var(--landing-mono)]">
+            <thead className="bg-[#f4f8fe] border-b border-[#d6e2f3] text-[#56688a] uppercase text-[10px]">
               <tr>
                 <th className="px-4 py-2.5">Action / Permission</th>
                 <th className="px-3 py-2.5 text-center">Owner</th>
@@ -234,7 +234,7 @@ def correlate_ci_with_blast_radius(checks, impacted_files):
                 <th className="px-3 py-2.5 text-center">Viewer</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1B2A4A]/10">
+            <tbody className="divide-y divide-[#d6e2f3]">
               <tr>
                 <td className="px-4 py-2 font-bold font-sans">View Repos, Requirements &amp; Reviews</td>
                 <td className="px-3 py-2 text-center text-emerald-600 font-bold">✓</td>

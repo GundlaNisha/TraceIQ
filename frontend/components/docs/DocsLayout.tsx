@@ -22,6 +22,7 @@ import { ContributingDoc } from "./content/ContributingDoc";
 import { DeploymentDoc } from "./content/DeploymentDoc";
 import { TroubleshootingDoc } from "./content/TroubleshootingDoc";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { landingFontClassName } from "@/components/landing/landing-fonts";
 
 // Table of Contents definitions per section
 const TOC_MAP: Record<string, TOCItem[]> = {
@@ -167,7 +168,7 @@ export function DocsLayout({ initialSection = "getting-started" }: DocsLayoutPro
   const isArchitecture = activeSection === "architecture" || activeSection === "working";
 
   return (
-    <div className="min-h-screen bg-[#F8F6F2] text-[#111111] flex flex-col selection:bg-accent selection:text-white">
+    <div className={`${landingFontClassName} min-h-screen bg-[#f4f8fe] text-[#081226] font-[family-name:var(--landing-body)] flex flex-col selection:bg-[#2f6bff] selection:text-white`}>
       {/* Top Header Nav */}
       <DocsNav
         onOpenSearch={() => setSearchModalOpen(true)}
@@ -207,7 +208,7 @@ export function DocsLayout({ initialSection = "getting-started" }: DocsLayoutPro
           {activeSection === "troubleshooting" && <TroubleshootingDoc />}
 
           {/* Chapter Pagination Footer */}
-          <div className="mt-16 pt-8 border-t border-[#1B2A4A]/10 flex items-center justify-between gap-4">
+          <div className="mt-16 pt-8 border-t border-[#d6e2f3] flex items-center justify-between gap-4">
             {prevSection ? (
               <Link
                 href={prevSection.id === "getting-started" ? "/docs" : `/docs?section=${prevSection.id}`}
@@ -215,12 +216,12 @@ export function DocsLayout({ initialSection = "getting-started" }: DocsLayoutPro
                   e.preventDefault();
                   handleSelectSection(prevSection.id);
                 }}
-                className="flex items-center gap-2 p-3 rounded-xl bg-white border border-[#1B2A4A]/10 hover:border-[#1B2A4A]/30 text-left transition-all shadow-2xs group"
+                className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-white border border-[#d6e2f3] hover:border-[#2f6bff]/50 hover:shadow-[0_10px_28px_rgba(47,107,255,0.08)] text-left transition-all group"
               >
-                <ChevronLeft className="w-4 h-4 text-muted group-hover:text-foreground" />
+                <ChevronLeft className="w-4 h-4 text-[#56688a] group-hover:text-[#2f6bff] transition-colors" />
                 <div>
-                  <span className="text-[10px] font-mono uppercase text-muted block">Previous</span>
-                  <span className="font-serif font-bold text-xs text-[#111111]">{prevSection.label}</span>
+                  <span className="text-[10px] font-[family-name:var(--landing-mono)] uppercase tracking-[0.12em] text-[#56688a] block">Previous</span>
+                  <span className="font-[family-name:var(--landing-display)] font-semibold text-sm text-[#081226] group-hover:text-[#2f6bff] transition-colors">{prevSection.label}</span>
                 </div>
               </Link>
             ) : <div />}
@@ -232,13 +233,13 @@ export function DocsLayout({ initialSection = "getting-started" }: DocsLayoutPro
                   e.preventDefault();
                   handleSelectSection(nextSection.id);
                 }}
-                className="flex items-center gap-2 p-3 rounded-xl bg-white border border-[#1B2A4A]/10 hover:border-[#1B2A4A]/30 text-right transition-all shadow-2xs group"
+                className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-white border border-[#d6e2f3] hover:border-[#2f6bff]/50 hover:shadow-[0_10px_28px_rgba(47,107,255,0.08)] text-right transition-all group"
               >
                 <div>
-                  <span className="text-[10px] font-mono uppercase text-muted block">Next</span>
-                  <span className="font-serif font-bold text-xs text-[#111111]">{nextSection.label}</span>
+                  <span className="text-[10px] font-[family-name:var(--landing-mono)] uppercase tracking-[0.12em] text-[#56688a] block">Next</span>
+                  <span className="font-[family-name:var(--landing-display)] font-semibold text-sm text-[#081226] group-hover:text-[#2f6bff] transition-colors">{nextSection.label}</span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-muted group-hover:text-foreground" />
+                <ChevronRight className="w-4 h-4 text-[#56688a] group-hover:text-[#2f6bff] transition-colors" />
               </Link>
             )}
           </div>

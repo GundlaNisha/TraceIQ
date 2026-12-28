@@ -267,9 +267,45 @@ export function ApiReferenceDoc() {
     },
     {
       method: "GET",
-      path: "/api/v1/health/ai",
-      desc: "Inspect live MultiProviderRouter health, cooldown timers, and active model pool.",
+      path: "/api/v1/health/liveness",
+      desc: "Public lightweight liveness probe returning {\"status\": \"alive\"} with no dependency checks.",
       auth: false,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/health/readiness",
+      desc: "Public binary readiness probe (DB + Redis when Celery is not eager). Returns 200 ready or 503 not_ready (Cache-Control: no-store).",
+      auth: false,
+    },
+    {
+      method: "GET",
+      path: "/health",
+      desc: "Root alias for the public binary readiness probe (200 ready / 503 not_ready).",
+      auth: false,
+    },
+    {
+      method: "GET",
+      path: "/api/health",
+      desc: "Frontend Next.js health probe checking backend liveness (200 ok / 503 degraded, Cache-Control: no-store).",
+      auth: false,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/health",
+      desc: "Authenticated operator breakdown across backend, frontend, database, redis, celery, object_storage, ai, clerk, github, and jira.",
+      auth: true,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/health/ai",
+      desc: "Authenticated MultiProviderRouter health, cooldown timers, and active model pool.",
+      auth: true,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/health/metrics",
+      desc: "Authenticated bounded operational metrics snapshot (HTTP, task, webhook, rate-limit counters, and DB pool stats).",
+      auth: true,
     },
     {
       method: "GET",
@@ -280,58 +316,67 @@ export function ApiReferenceDoc() {
   ];
 
   return (
-    <article className="space-y-8 max-w-4xl text-sm leading-relaxed text-[#111111]">
+    <article className="space-y-8 max-w-4xl text-sm leading-relaxed text-[#081226]">
       
       {/* Title */}
       <div>
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-accent/10 text-accent font-mono text-[11px] font-bold uppercase tracking-wider mb-2">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#eaf1fc] text-[#2f6bff] border border-[#d6e2f3] font-[family-name:var(--landing-mono)] text-[11px] font-bold uppercase tracking-wider mb-2">
           Documentation // Reference
         </div>
-        <h1 id="api-reference" className="text-3xl sm:text-4xl font-serif font-bold text-[#111111] tracking-tight">
+        <h1 id="api-reference" className="text-3xl sm:text-4xl font-[family-name:var(--landing-display)] font-bold text-[#081226] tracking-tight">
           REST API Reference
         </h1>
-        <p className="mt-3 text-base text-[#6B7280] leading-relaxed">
+        <p className="mt-3 text-base text-[#56688a] leading-relaxed">
           Complete specification for the FastAPI REST gateway endpoints, headers, authentication, and payload formats.
         </p>
       </div>
 
-      <hr className="border-[#1B2A4A]/10" />
+      <hr className="border-[#d6e2f3]" />
 
       {/* Authentication Headers */}
       <section className="space-y-4">
-        <h2 id="authentication-headers" className="text-xl sm:text-2xl font-serif font-bold text-[#111111]">
+        <h2 id="authentication-headers" className="text-xl sm:text-2xl font-[family-name:var(--landing-display)] font-bold text-[#081226]">
           Authentication &amp; Workspace Headers
         </h2>
         <p>
-          All protected endpoints require a Clerk JWT in the <code className="font-mono bg-slate-100 px-1">Authorization</code> header. Team Workspace operations are scoped using the <code className="font-mono bg-slate-100 px-1">X-Workspace-Id</code> header:
+          All protected endpoints require a Clerk JWT in the <code className="font-[family-name:var(--landing-mono)] bg-slate-100 px-1">Authorization</code> header. Team Workspace operations are scoped using the <code className="font-[family-name:var(--landing-mono)] bg-slate-100 px-1">X-Workspace-Id</code> header:
         </p>
 
         <DocsCodeBlock
           code={`# Standard Request Headers:
 Authorization: Bearer <clerk_session_jwt>
 X-Workspace-Id: <workspace_uuid>  # Optional: defaults to Personal Workspace
-Content-Type: application/json`}
+X-Request-ID: <correlation_id>    # Optional: echoed back and propagated to background jobs
+Content-Type: application/json
+
+# Rate-Limit Response Headers (Redis-backed, bounded memory fallback):
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 119
+Retry-After: 42                   # Included on HTTP 429 responses (with CORS headers)`}
           language="http"
-          filename="HTTP Request Headers"
+          filename="HTTP Request & Rate-Limit Headers"
         />
+        <p className="text-xs text-[#56688a]">
+          Inbound webhooks are deduplicated atomically via the <code className="font-[family-name:var(--landing-mono)] bg-slate-100 px-1">webhook_deliveries</code> inbox using <code className="font-[family-name:var(--landing-mono)] bg-slate-100 px-1">X-GitHub-Delivery</code>, <code className="font-[family-name:var(--landing-mono)] bg-slate-100 px-1">svix-id</code>, and <code className="font-[family-name:var(--landing-mono)] bg-slate-100 px-1">X-Atlassian-Webhook-Identifier</code>. Failed deliveries are re-claimed on provider retry so transient outages do not drop events.
+        </p>
       </section>
 
       {/* Complete Endpoints Table */}
       <section className="space-y-4 pt-4">
-        <h2 id="endpoints-table" className="text-xl sm:text-2xl font-serif font-bold text-[#111111]">
+        <h2 id="endpoints-table" className="text-xl sm:text-2xl font-[family-name:var(--landing-display)] font-bold text-[#081226]">
           API Endpoints Directory
         </h2>
 
-        <div className="border border-[#1B2A4A]/10 rounded-xl overflow-hidden bg-white">
-          <table className="w-full text-left text-xs font-mono">
-            <thead className="bg-[#F8F6F2] border-b border-[#1B2A4A]/10 text-[#6B7280] uppercase text-[10px]">
+        <div className="border border-[#d6e2f3] rounded-xl overflow-hidden bg-white">
+          <table className="w-full text-left text-xs font-[family-name:var(--landing-mono)]">
+            <thead className="bg-[#f4f8fe] border-b border-[#d6e2f3] text-[#56688a] uppercase text-[10px]">
               <tr>
                 <th className="px-3 py-2.5 w-20">Method</th>
                 <th className="px-4 py-2.5">Endpoint Path</th>
                 <th className="px-4 py-2.5 font-sans">Description</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1B2A4A]/10">
+            <tbody className="divide-y divide-[#d6e2f3]">
               {endpoints.map((ep, idx) => (
                 <tr key={idx} className="hover:bg-slate-50">
                   <td className="px-3 py-2.5">
@@ -349,10 +394,10 @@ Content-Type: application/json`}
                       {ep.method}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 font-bold text-[#111111] whitespace-nowrap">
+                  <td className="px-4 py-2.5 font-bold text-[#081226] whitespace-nowrap">
                     {ep.path}
                   </td>
-                  <td className="px-4 py-2.5 font-sans text-[#6B7280]">
+                  <td className="px-4 py-2.5 font-sans text-[#56688a]">
                     {ep.desc}
                   </td>
                 </tr>
@@ -364,11 +409,11 @@ Content-Type: application/json`}
 
       {/* Example cURL */}
       <section className="space-y-4 pt-4">
-        <h2 id="example-requests" className="text-xl sm:text-2xl font-serif font-bold text-[#111111]">
+        <h2 id="example-requests" className="text-xl sm:text-2xl font-[family-name:var(--landing-display)] font-bold text-[#081226]">
           Example cURL Requests
         </h2>
 
-        <h4 className="font-serif font-bold text-sm text-[#111111]">1. Execute Hybrid Search</h4>
+        <h4 className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226]">1. Execute Hybrid Search</h4>
         <DocsCodeBlock
           code={`curl -X GET "http://localhost:8000/api/v1/search/code?q=session%20revocation&repo_id=repo_123" \\
   -H "Authorization: Bearer $CLERK_TOKEN" \\
@@ -376,7 +421,7 @@ Content-Type: application/json`}
           language="bash"
         />
 
-        <h4 className="font-serif font-bold text-sm text-[#111111] mt-4">2. Analyze Blast Radius for Requirement</h4>
+        <h4 className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226] mt-4">2. Analyze Blast Radius for Requirement</h4>
         <DocsCodeBlock
           code={`curl -X POST "http://localhost:8000/api/v1/requirements/req_84/analyze" \\
   -H "Authorization: Bearer $CLERK_TOKEN" \\
@@ -384,7 +429,7 @@ Content-Type: application/json`}
           language="bash"
         />
 
-        <h4 className="font-serif font-bold text-sm text-[#111111] mt-4">3. Correlate CI Checks with Blast Radius</h4>
+        <h4 className="font-[family-name:var(--landing-display)] font-bold text-sm text-[#081226] mt-4">3. Correlate CI Checks with Blast Radius</h4>
         <DocsCodeBlock
           code={`curl -X GET "http://localhost:8000/api/v1/github/pull-requests/ci-correlation?review_id=rev_771" \\
   -H "Authorization: Bearer $CLERK_TOKEN" \\

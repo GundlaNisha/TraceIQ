@@ -131,18 +131,18 @@ interface Props {
 
 export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Props) {
   return (
-    <aside className="w-72 lg:w-80 xl:w-[320px] shrink-0 border-r border-[#1B2A4A]/10 bg-white/70 backdrop-blur-md px-4 py-5 hidden lg:flex flex-col gap-6 sticky top-16 h-[calc(100vh-64px)] overflow-y-auto">
+    <aside className="w-72 lg:w-80 xl:w-[300px] shrink-0 border-r border-[#d6e2f3] bg-white/80 backdrop-blur-md px-4 py-6 hidden lg:flex flex-col gap-6 sticky top-16 h-[calc(100vh-64px)] overflow-y-auto">
       
       {/* Quick Search Button */}
       <button
         onClick={onOpenSearch}
-        className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8F6F2] hover:bg-slate-100 border border-[#1B2A4A]/10 text-xs text-muted hover:text-foreground transition-all shadow-2xs group cursor-pointer"
+        className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#f4f8fe] hover:bg-[#eaf1fc] border border-[#d6e2f3] text-xs text-[#56688a] hover:text-[#081226] transition-all group cursor-pointer"
       >
         <span className="flex items-center gap-2.5">
-          <Search className="w-4 h-4 text-muted-foreground group-hover:text-foreground" />
+          <Search className="w-4 h-4 text-[#2f6bff]/80 group-hover:text-[#2f6bff]" />
           <span className="font-medium">Quick search docs...</span>
         </span>
-        <kbd className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-[#1B2A4A]/15 text-[#1B2A4A] shadow-2xs font-semibold">
+        <kbd className="font-[family-name:var(--landing-mono)] text-[10px] px-2 py-0.5 rounded bg-white border border-[#d6e2f3] text-[#2f6bff] font-semibold">
           ⌘K
         </kbd>
       </button>
@@ -151,7 +151,7 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
       <div className="space-y-6">
         {DOCS_NAV_GROUPS.map((group) => (
           <div key={group.title} className="space-y-1.5">
-            <h4 className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted px-2.5">
+            <h4 className="font-[family-name:var(--landing-mono)] text-[10px] font-semibold uppercase tracking-[0.14em] text-[#56688a] px-2.5">
               {group.title}
             </h4>
             <div className="space-y-1">
@@ -167,12 +167,12 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                       isActive
-                        ? "bg-accent text-white font-semibold shadow-xs"
-                        : "text-[#111111] hover:bg-[#F8F6F2] hover:text-[#1B2A4A]"
+                        ? "bg-[#2f6bff] text-white font-semibold shadow-[0_6px_16px_rgba(47,107,255,0.22)]"
+                        : "text-[#24395c] hover:bg-[#eaf1fc]/80 hover:text-[#081226]"
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <span className={isActive ? "text-white" : "text-muted"}>
+                      <span className={isActive ? "text-white" : "text-[#56688a]"}>
                         {item.icon}
                       </span>
                       <span className="truncate">{item.label}</span>
@@ -180,10 +180,10 @@ export function DocsSidebar({ activeSection, onSelectSection, onOpenSearch }: Pr
 
                     {item.badge && (
                       <span
-                        className={`shrink-0 ml-2 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                        className={`shrink-0 ml-2 text-[9px] font-[family-name:var(--landing-mono)] font-semibold px-1.5 py-0.5 rounded ${
                           isActive
                             ? "bg-white/20 text-white"
-                            : "bg-[#1B2A4A]/10 text-[#1B2A4A]"
+                            : "bg-[#eaf1fc] text-[#2f6bff] border border-[#d6e2f3]"
                         }`}
                       >
                         {item.badge}

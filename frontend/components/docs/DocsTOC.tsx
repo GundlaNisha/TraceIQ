@@ -46,28 +46,28 @@ export function DocsTOC({ items }: Props) {
   if (items.length === 0) return null;
 
   return (
-    <div className="sticky top-28 w-64 pl-8 border-l border-[#1B2A4A]/10 text-xs hidden xl:block shrink-0 py-2">
+    <div className="sticky top-28 w-64 pl-6 border-l border-[#d6e2f3] text-xs hidden xl:block shrink-0 py-2">
       
       {/* Table of Contents Heading */}
-      <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#1B2A4A] uppercase tracking-wider mb-4">
-        <AlignLeft className="w-3.5 h-3.5 text-[#1B2A4A]/70" />
+      <div className="flex items-center gap-2 font-[family-name:var(--landing-mono)] text-[10px] font-semibold text-[#081226] uppercase tracking-[0.14em] mb-4">
+        <AlignLeft className="w-3.5 h-3.5 text-[#2f6bff]" />
         <span>On this page</span>
       </div>
 
       {/* Navigation List with Generous Spacing */}
-      <nav className="space-y-2 max-h-[calc(100vh-220px)] overflow-y-auto pr-2">
+      <nav className="space-y-1.5 max-h-[calc(100vh-220px)] overflow-y-auto pr-2">
         {items.map((item) => {
           const isActive = activeId === item.id;
           return (
             <a
               key={item.id}
               href={`#${item.id}`}
-              className={`block px-3 py-2 rounded-lg text-xs transition-all leading-relaxed ${
+              className={`block px-3 py-2 text-xs transition-all leading-relaxed ${
                 item.level === 3 ? "ml-3 text-[11px]" : ""
               } ${
                 isActive
-                  ? "font-semibold text-[#111111] bg-[#1B2A4A]/5 shadow-2xs"
-                  : "text-[#6B7280] hover:text-[#111111] hover:bg-[#1B2A4A]/[0.03]"
+                  ? "font-semibold text-[#2f6bff] bg-[#2f6bff]/8 border-l-2 border-[#2f6bff] rounded-r-lg"
+                  : "text-[#56688a] hover:text-[#081226] hover:bg-[#eaf1fc]/60 rounded-lg"
               }`}
             >
               {item.label}
@@ -77,18 +77,18 @@ export function DocsTOC({ items }: Props) {
       </nav>
 
       {/* Community Links with Clean Spacing */}
-      <div className="mt-8 pt-5 border-t border-[#1B2A4A]/10 space-y-2 text-xs text-[#6B7280]">
+      <div className="mt-8 pt-5 border-t border-[#d6e2f3] space-y-2 text-xs text-[#56688a]">
         <a
           href="https://github.com/GundlaNisha/TraceIQ"
           target="_blank"
           rel="noreferrer"
-          className="flex items-center justify-between px-3 py-2 rounded-lg hover:text-[#111111] hover:bg-[#1B2A4A]/[0.03] transition-all group"
+          className="flex items-center justify-between px-3 py-2 rounded-lg hover:text-[#081226] hover:bg-[#eaf1fc]/60 transition-all group"
         >
           <span className="flex items-center gap-2 font-medium">
-            <GithubIcon className="w-3.5 h-3.5 text-[#6B7280] group-hover:text-[#111111]" />
+            <GithubIcon className="w-3.5 h-3.5 text-[#56688a] group-hover:text-[#2f6bff] transition-colors" />
             <span>Edit on GitHub</span>
           </span>
-          <ArrowUpRight className="w-3.5 h-3.5 text-[#6B7280]/60 group-hover:text-[#111111] transition-colors" />
+          <ArrowUpRight className="w-3.5 h-3.5 text-[#56688a]/70 group-hover:text-[#2f6bff] transition-colors" />
         </a>
       </div>
 

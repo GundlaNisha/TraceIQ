@@ -1,229 +1,255 @@
 ---
 name: TraceIQ
-description: A one-bit context stack connecting code impact, product intent, and review evidence.
-world: medium-native-hypercard-stack-shoebox
+description: A lit arrivals board where every layer of merge evidence is a linked row.
 colors:
-  ink: "#111311"
-  paper: "#f7f7f4"
-  white: "#fff"
-  soft: "#e8e8e3"
-  mid: "#666a64"
-  quiet: "#858982"
-  line: "#c7c9c3"
-  dark-line: "#383b37"
-  workflow-wash: "#eeefeb"
-  card-wash: "#efefeb"
-  evidence-wash: "#dedfda"
+  midnight: "#040c22"
+  midnight-deep: "#03081a"
+  board-navy: "#071530"
+  hall-blue: "#0b2149"
+  electric-blue: "#2f6bff"
+  signal-cyan: "#57c8ff"
+  lamp-cyan: "#2ee3d4"
+  clear-emerald: "#2be39b"
+  ink: "#081226"
+  ink-soft: "#24395c"
+  slate: "#56688a"
+  daylight: "#f4f8fe"
+  daylight-deep: "#eaf1fc"
+  seam: "#d6e2f3"
+  white: "#ffffff"
 typography:
   display:
-    fontFamily: '"Trace Chicago", "Courier New", monospace'
-    fontSize: "clamp(58px, 7.1vw, 94px)"
-    fontWeight: 400
-    lineHeight: 0.92
-    letterSpacing: "-0.025em"
-  headline:
-    fontFamily: '"Trace Chicago", "Courier New", monospace'
-    fontSize: "clamp(43px, 5.2vw, 67px)"
-    fontWeight: 400
-    lineHeight: 0.96
-  title:
-    fontFamily: '"Trace Chicago", "Courier New", monospace'
-    fontSize: "34px"
-    fontWeight: 400
+    fontFamily: '"Bricolage Grotesque", sans-serif'
+    fontSize: "clamp(2.7rem, 5.3vw, 4.65rem)"
+    fontWeight: 620
     lineHeight: 0.98
+    letterSpacing: "-0.035em"
+  headline:
+    fontFamily: '"Bricolage Grotesque", sans-serif'
+    fontSize: "clamp(1.95rem, 3.6vw, 3.1rem)"
+    fontWeight: 620
+    lineHeight: 1.02
+    letterSpacing: "-0.032em"
+  title:
+    fontFamily: '"Bricolage Grotesque", sans-serif'
+    fontSize: "1.62rem"
+    fontWeight: 600
+    lineHeight: 1.1
+    letterSpacing: "-0.028em"
   body:
-    fontFamily: '"Trace Geneva", Arial, sans-serif'
-    fontSize: "15px"
+    fontFamily: 'Manrope, sans-serif'
+    fontSize: "1rem"
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 1.7
+  lede:
+    fontFamily: 'Manrope, sans-serif'
+    fontSize: "1.05rem"
+    fontWeight: 400
+    lineHeight: 1.72
   label:
-    fontFamily: '"Trace Geneva", Arial, sans-serif'
-    fontSize: "10px"
-    fontWeight: 700
+    fontFamily: '"JetBrains Mono", monospace'
+    fontSize: "0.6rem"
+    fontWeight: 500
     lineHeight: 1.2
-    letterSpacing: "0.09em"
+    letterSpacing: "0.16em"
 rounded:
-  control: "999px"
-  card: "13px"
-  compact: "8px"
-  diagram: "10px"
+  board: "16px"
+  panel: "16px"
+  control: "10px"
+  icon: "9px"
+  chip: "6px"
 spacing:
-  xs: "8px"
-  sm: "14px"
-  md: "22px"
-  lg: "26px"
+  "2xs": "6px"
+  xs: "10px"
+  sm: "16px"
+  md: "24px"
+  lg: "40px"
+  xl: "56px"
+  section: "96px"
 components:
   button-primary:
-    backgroundColor: "{colors.ink}"
+    backgroundColor: "{colors.electric-blue}"
     textColor: "{colors.white}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "0 21px"
-    height: "48px"
-  button-primary-hover:
-    backgroundColor: "{colors.white}"
-    textColor: "{colors.ink}"
+    padding: "0 24px"
+    height: "54px"
+  button-ghost:
+    backgroundColor: "{colors.board-navy}"
+    textColor: "{colors.daylight}"
     rounded: "{rounded.control}"
-  context-card:
-    backgroundColor: "{colors.white}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.card}"
-    padding: "26px"
-  workflow-card:
-    backgroundColor: "{colors.white}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "12px"
-    padding: "22px 23px 20px"
-  trace-node:
-    backgroundColor: "{colors.white}"
-    textColor: "{colors.ink}"
-    rounded: "7px"
-    padding: "9px 11px"
-  requirement-card:
-    backgroundColor: "{colors.white}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.compact}"
-    padding: "16px"
+    padding: "0 22px"
+    height: "54px"
+  board-row:
+    backgroundColor: "{colors.board-navy}"
+    textColor: "{colors.daylight}"
+    rounded: "{rounded.chip}"
+    padding: "17px 24px"
+  evidence-panel:
+    backgroundColor: "{colors.board-navy}"
+    textColor: "{colors.daylight}"
+    rounded: "{rounded.panel}"
+    padding: "20px"
+  status-chip:
+    backgroundColor: "{colors.hall-blue}"
+    textColor: "{colors.signal-cyan}"
+    rounded: "{rounded.chip}"
+    padding: "5px 9px"
 ---
 
 # Design System: TraceIQ
 
 ## Overview
 
-**Creative North Star: “The One-Bit Context Stack”**
+**Creative North Star: "The Lit Departure Board"**
 
-TraceIQ’s landing page borrows the compact, linked-card language of HyperCard. A small menu strip introduces one large trace card; that card connects a pull request to changed code, callers, and a versioned requirement. The next review card peeks from underneath, making the stack itself the explanation.
+TraceIQ's landing page is a night terminal hall: one change, read down a board of linked rows. The change is the anchor row; code impact, requirement intent, and review evidence are rows beneath it, each lit in its own colour and connected by a rail that keeps position visible. The board is not a screenshot of a product — it is the page's own structure, and the sections below it open one row at a time.
 
-The visual world stays nearly monochrome: crisp ink, warm paper, white cards, and restrained gray washes. A bundled pixel-style display face gives headings a screen-native voice, while a readable sans serif carries product details. Rectangular evidence cards, visible connector lines, and pill-shaped controls give the interface its recurring silhouette. The supplied TraceIQ logo is the only branded color exception.
+The world is built from light rather than ornament. Deep navy grounds, cool white type, and the logo's own spectrum — electric blue, signal cyan, clear emerald — carried as cell light, tick marks, and seams. Between night sections the hall turns to daylight: blue-tinted paper, white planes, and the same hairline seams. Nothing is a monochrome mockup and nothing is a rainbow: each evidence layer owns exactly one hue.
+
+The hero is staged in depth without haze: a crisp dot field lags, the copy drifts a few pixels, and the board is the front plane. Every surface is a flat fill; depth comes from scale, hairlines, and short navy shadows.
 
 **Key Characteristics:**
-- One-bit black-and-white screen language with grayscale secondary planes.
-- Linked, bordered cards make relationships and evidence visible.
-- Pixel display lettering paired with a clear sans-serif reading face.
-- Pill controls sit alongside squared card geometry.
-- Scroll reveals and drawn paths expose connections without hiding content from reduced-motion users.
+- A rail of numbered, stacked rows is the page's primary structure, in the hero and in the workflow.
+- Colour is light: blue for the change, cyan for intent, emerald for a cleared review.
+- Condensed display grotesque over a quiet humanist body, with mono reserved for data, labels, and code.
+- Night sections and daylight sections are the same hall at different hours.
+- Scroll flips rows into focus and pins the source change while its context opens.
+- Hero depth is staged: the dot field lags, the copy drifts a few pixels, and the board is the front plane — it starts set back at 92% and grows to 104% as the hero leaves, while lagging the page slightly. Nothing overlaps the copy at any scroll offset.
+- Surfaces are flat fills. No gradients anywhere on the page — no glows, no washes, no faded hairlines, no gradient text. Depth comes from scale, hairline borders, and named shadows only.
+- The MCP section is the one place where terminal output is native: a governed-call panel and a client config block, both mono, both flat.
 
 ## Colors
 
-The palette is achromatic and low-glare; its contrast comes from ink, paper, white, and a few measured gray planes.
+The palette is a night-lit instrument: a deep navy field, cool white type, and four signal hues taken from the logo that never mix within one layer.
 
 ### Primary
-- **Screen Ink** (`{colors.ink}`): Main text, card outlines, active trace paths, and filled primary actions.
+- **Electric Blue** (`{colors.electric-blue}`): The change itself — primary actions, the change row, the focused step, the code-impact rail.
+- **Signal Cyan** (`{colors.signal-cyan}`): Product intent — requirement rows, the second evidence layer, the accent word in the hero headline.
+- **Lamp Cyan** (`{colors.lamp-cyan}`): Travelling light — the pulse on the board rail, connections between caller nodes, active requirement versions.
+- **Clear Emerald** (`{colors.clear-emerald}`): A cleared review — review rows, confirmation marks, available CI context, approval actions.
 
 ### Neutral
-- **Warm Paper** (`{colors.paper}`): Main page canvas.
-- **Card White** (`{colors.white}`): Card faces, diagram nodes, and button hover surfaces.
-- **Soft Gray** (`{colors.soft}`): Quiet secondary planes and supporting UI details.
-- **Mid Gray** (`{colors.mid}`): Secondary labels and explanatory annotations.
-- **Quiet Gray** (`{colors.quiet}`): Lowest-emphasis text and secondary marks.
-- **Divider Gray** (`{colors.line}`): Dividers and low-emphasis outlines.
-- **Deep Divider** (`{colors.dark-line}`): Darker supporting rules where a card needs a secondary boundary.
-- **Workflow Wash** (`{colors.workflow-wash}`): Full-width workflow section background.
-- **Card Wash** (`{colors.card-wash}`): Alternating evidence card surfaces.
-- **Evidence Wash** (`{colors.evidence-wash}`): Code and review subpanels inside cards.
+- **Midnight** (`{colors.midnight}`): The base night canvas behind every dark section.
+- **Midnight Deep** (`{colors.midnight-deep}`): Page edges, hero, footer, and the closing band.
+- **Board Navy** (`{colors.board-navy}`): Panel, board, and row surfaces on the dark ground.
+- **Hall Blue** (`{colors.hall-blue}`): Occasional tint on raised interior surfaces; never as a section wash.
+- **Daylight** (`{colors.daylight}`): The daylight-section canvas.
+- **Daylight Deep** (`{colors.daylight-deep}`): The comparison section, one step cooler than the rest of daylight.
+- **Seam** (`{colors.seam}`): Hairline dividers, table borders, and row seams on daylight surfaces.
+- **Ink** (`{colors.ink}`): Headings on daylight surfaces.
+- **Ink Soft** (`{colors.ink-soft}`): Table cells and secondary headings on daylight surfaces.
+- **Slate** (`{colors.slate}`): Body copy on daylight surfaces; verified at or above 4.5:1 on Daylight.
+- **White** (`{colors.white}`): Panel faces on daylight and primary-action text.
 
 ### Named Rules
-**The One-Bit Rule.** Keep the interface monochrome; reserve color for the supplied TraceIQ logo.
+**The Lit-Cell Rule.** Colour is light, and light belongs to a cell. Every hue is attached to a row, tick, chip, or seam; no hue floats on the page as decoration.
+
+**The One-Hue-Per-Layer Rule.** A layer of evidence owns exactly one hue. If two rows need different meanings, they get different layers — never two hues inside one row.
 
 ## Typography
 
-**Display Font:** Trace Chicago (with Courier New, monospace fallback; bundled VT323 face).
-**Body Font:** Trace Geneva (with Arial, sans-serif fallback; bundled Source Sans 3 face).
-**Label/Mono Font:** Trace Geneva for compact uppercase metadata; Trace Chicago for menu-strip labels.
+**Display Font:** Bricolage Grotesque (with sans-serif fallback)
+**Body Font:** Manrope (with system sans-serif fallback)
+**Label/Mono Font:** JetBrains Mono
 
-**Character:** The pixel display face makes headings feel native to a card-based computer interface. The sans-serif body face keeps longer explanations, navigation, and dense comparison data comfortable to read.
+**Character:** Bricolage gives headings a slightly compressed, human-cut voice that reads like board lettering rather than a startup template. Manrope keeps long explanations plain and calm. JetBrains Mono is held back for data that really is data: row labels, counts, file names, versions, and code.
 
 ### Hierarchy
-- **Display** (400, `clamp(58px, 7.1vw, 94px)`, `0.92` line height): The centered hero statement.
-- **Headline** (400, `clamp(43px, 5.2vw, 67px)`, `0.96` line height): Major section headings.
-- **Title** (400, `34px`, `0.98` line height): Workflow-card titles; feature titles scale from `31px` to `41px` on wide layouts.
-- **Body** (400, `15px`, `1.6` line height): Product explanations and card descriptions; wider paragraphs are capped around `500–640px`.
-- **Label** (700, `10px`, `0.09em` tracking, uppercase): Source names, states, counters, and card metadata.
+- **Display** (620, `clamp(2.7rem, 5.3vw, 4.65rem)`, `0.98`): The hero statement only, with one phrase in Signal Cyan.
+- **Headline** (620, `clamp(1.95rem, 3.6vw, 3.1rem)`, `1.02`): Section statements on both night and daylight grounds.
+- **Title** (600, `1.62rem`, `1.1`): Panel titles, source-change titles, and step headings at their large end.
+- **Body** (400, `1rem`, `1.7`): Explanations, capped near 66ch in the hero and 48–58ch in feature copy.
+- **Label** (500, `0.6rem`, `0.16em`, uppercase): Row labels, chips, board metadata, and status flags.
 
 ### Named Rules
-**The Screen-Then-Read Rule.** Use Trace Chicago for display and menu-strip moments; use Trace Geneva for navigation, labels, and prose.
+**The Data-Only Mono Rule.** Mono is for values that would be monospaced in the product: ids, file names, versions, counts, and code. It never dresses up ordinary prose as technical.
 
 ## Layout
 
-The hero is a centered stack rather than a split headline-and-device composition: a sticky pill navigation sits above a menu strip, a single broad lead card, and a narrow review-card peek. The hero frame caps at `1240px`; content sections use a centered shell capped at `1180px` with `36px` minimum side gutters on wide screens. The workflow pairs a sticky source card with a vertical stack of four numbered steps, while feature evidence uses a twelve-column bento arrangement with broad diagram cards and narrower requirement/review cards.
+The page runs on a 1180px centered shell. The hero is full-bleed with 150px of top padding, a 1000px copy block, and a board that spans the shell beneath it. Daylight and night sections use 96px vertical padding at desktop and 68px on phones, with seams between them.
 
-At `960px`, card grids reflow to two columns. At `700px`, navigation becomes a menu button, section grids become single-column, and the hero trace rearranges its nodes for a narrow viewport. At `390px`, the section gutters tighten and hero type and diagram labels step down. Comparison data keeps a minimum-width table inside a horizontally scrollable region rather than compressing its labels.
+The workflow is a two-column composition: a 370px sticky source panel and a 76px gap to a rail of steps that reveal in scroll order. Feature evidence alternates sides in a 1fr/1fr grid with a 60px gutter. The MCP section uses a 1.02/0.98 split: explanation, transports, and a governed tool catalog on the left; a governed-call panel and a client setup block on the right. Comparison, FAQ, and integrations use asymmetric splits (1.02/0.98, 0.85/1.15, 1/1) rather than equal cards.
 
-Spacing is deliberately measured: section bands use `102px` vertical padding on wide screens and `72px` on mobile; card grids use `13–14px` gaps, while text blocks use smaller `7–18px` intervals. Maintain generous outer breathing room around each evidence stack.
-
-**Scroll Reveal.** Elements begin their reveal near the viewport line (92% of viewport height), with a top-down clip and slight upward offset. The transition uses `620ms` opacity/position and `760ms` clipping with a firm ease-out curve. Workflow cards stagger by `70ms` per step. The active SVG path draws over `1.3–1.5s`. Honor `prefers-reduced-motion`: reveal content immediately and disable smooth scrolling and prolonged transitions.
+Breakpoints at 1080px, 960px, 720px, and 460px. At 960px the sticky panel releases, the step rail narrows, evidence rows stack, and the footer folds to two columns; at 720px the board becomes a two-line row per layer and the comparison table keeps a sticky capability column while the other three columns scroll.
 
 ## Elevation & Depth
 
-Depth comes primarily from bordered planes and alternating paper-gray fills, not floating-card shadows. The sticky navigation has a restrained ambient shadow (`0 8px 22px rgba(17, 19, 17, .08)`); the expanded mobile menu uses a slightly stronger separation shadow (`0 14px 32px rgba(17, 19, 17, .14)`). Keep other evidence cards flat so their outlines and connections carry the hierarchy.
+Depth is planar, not hazy: flat navy surfaces, hairline borders, and a single short navy shadow per raised surface. The hero board separates from the ground by scale and by a 2px electric-blue rule on its top-left corner; the dot field behind it is a crisp SVG pattern, not a blur. Daylight surfaces are flat fills; only the comparison table and the dark evidence panels lift, and they lift with a navy shadow rather than a gray one.
 
 ### Shadow Vocabulary
-- **Navigation lift** (`0 8px 22px rgba(17, 19, 17, .08)`): Separates the sticky top navigation from the page.
-- **Open menu lift** (`0 14px 32px rgba(17, 19, 17, .14)`): Separates the expanded mobile menu from the content below.
+- **Board lift** (`0 40px 90px -52px rgba(2, 8, 24, 0.95)`): The hero board.
+- **Panel lift** (`0 26px 60px -42px rgba(8, 26, 64, 0.85)`): Evidence panels sitting on daylight surfaces.
+- **Source lift** (`0 40px 90px -50px rgba(0, 0, 0, 0.95)`): The sticky source change panel and integration panel.
+- **Action lift** (`0 18px 36px -26px rgba(2, 8, 24, 0.9)`): Under primary actions only.
+- **Table lift** (`0 24px 60px -48px rgba(10, 32, 74, 0.45)`): The comparison surface.
 
 ### Named Rules
-**The Card-Plane Rule.** Use tonal changes and crisp borders for card hierarchy; reserve shadows for floating navigation.
+**The Flat-Surface Rule.** A surface is one fill, one hairline, one short shadow. Nothing is simulated with a gradient, a blur, or a coloured halo — if a plane needs to separate, it separates by scale, border, or shadow.
 
 ## Shapes
 
-Cards use small, consistent rounded corners (`7–13px`) and one-pixel ink outlines. The hero menu strip joins the lead card with square lower corners; evidence and workflow cards use softly rounded corners. Buttons, navigation containers, and compact actions are pill-shaped (`999px`), distinguishing controls from the rectangular evidence surfaces. Trace nodes and requirement subcards use tighter radii (`7–10px`).
+Boards, panels, and the source card are 16px rounded; buttons and nav controls are 10px; chips are 6px; icon tiles are 9px. Rows are square-ended strips inside the board, divided by seams, never nested cards. Pills appear only on the status flag in the board header. Borders are hairlines: `rgba(96,150,255,0.24)` on navy, `{colors.seam}` on daylight.
+
+**The Seam Rule.** Structure stays visible. Rows are strips with a shared rail and a dividing line, and no group of evidence is boxed inside another box.
 
 ## Components
 
-### Navigation
-- **Character:** A floating pill-shaped menu that keeps the product name, page links, and account actions together.
-- **Desktop:** White surface, one-pixel ink outline, `68px` minimum height, and a quiet ambient shadow. Navigation links use the body face at `14px` and underline on hover.
-- **Mobile:** At `700px` and below, hide desktop links and show a `40px` circular menu control; the opened white menu is a bordered panel with pill-shaped links.
-- **Focus:** Use a `2px` ink outline with `4px` offset for links and buttons.
-
 ### Buttons
-- **Character:** Painted black pills with white text; icon movement gives a small directional cue.
-- **Primary:** Ink fill, white `15px` bold text, pill silhouette, and `48px` minimum height with `21px` horizontal padding. Mobile uses a `46px` minimum height.
-- **Hover / Focus:** Hover inverts to white with ink text; the arrow shifts `3px` to the right. Keyboard focus uses the shared visible ink outline.
-- **Text action:** Keep secondary actions unboxed and underlined on hover, with a rightward-moving arrow.
+- **Shape:** 10px radius, 54px tall on the page, 38px in navigation.
+- **Primary:** Flat Electric Blue (`#2563ff`), white text, 0 24px padding, and the action lift.
+- **Hover / Focus:** Lifts 2px on hover, brightens the fill to `#3573ff`, and keeps a visible 2px `#7fb3ff` focus outline with 3px offset.
+- **Ghost:** Board-navy at 4.5% white, hairline `rgba(150,190,255,0.28)` border, daylight text.
 
-### Announcement Badge & Section Kickers
-- **Announcement badge:** A compact bordered pill above the hero headline with a `6px` ink dot, tracked uppercase label, and an outbound arrow. It links to the public repository and stays within the monochrome palette.
-- **Section kickers:** A `10px` tracked uppercase label with a short rule, placed above each section heading inside the `h2`. They number the stack (`01 — Workflow` through `07 — Get started`) without changing the heading’s display face.
-- **Hero trust line:** A small tracked line under the hero actions naming GitHub App, Jira OAuth 2.0, and MCP readiness. Keep it factual and low-emphasis.
+### Chips
+- **Style:** 6px radius, 5px 9px padding, mono uppercase, tone-soft background with a tone-edge border; text uses the layer's hue.
+- **State:** On the board, the chip is a status flag (`OPEN`, `2 HOPS`, `v3`, `READY`); it never acts as a filter.
 
 ### Cards / Containers
-- **Character:** Flat evidence surfaces with crisp ink borders; each card carries a source, relationship, or review state.
-- **Corner Style:** `12–13px` for workflow and feature cards; the hero lead card joins the menu strip with square top corners.
-- **Background:** White at the base, with workflow, requirement, review, and agent cards using subtle gray washes to distinguish planes.
-- **Shadow Strategy:** No card shadow; see Elevation & Depth.
-- **Border:** One-pixel ink outline. Internal subpanels use divider gray or ink as appropriate to their hierarchy.
-- **Internal Padding:** `22–26px` on wide cards, reduced to `15–19px` on mobile.
-- **Hover:** Workflow and feature cards lift `2px` using the independent `translate` property, so scroll-reveal transforms are not overridden. Reduced-motion users keep the cards flat.
+- **Corner Style:** 16px.
+- **Background:** Flat board navy; no wash, no overlay.
+- **Shadow Strategy:** See Elevation; the board, source panel, and evidence panels each use their role's lift.
+- **Border:** One hairline in `rgba(96,150,255,0.24)`.
+- **Internal Padding:** 20–22px, with a mono header and a footer seam.
 
-### Trace Nodes
-- **Character:** Compact, bordered labels sitting directly on a dotted canvas and joined by visible paths.
-- **Style:** White fill, ink outline, `7–8px` corners, small icon, bold value, and a tracked uppercase source label.
-- **State:** Related paths are gray and dashed; the active path is ink-colored and draws on reveal. At mobile widths, the SVG wires are hidden and the nodes are repositioned to preserve legibility.
+### Navigation
+- **Style:** A floating pill, `min(1120px, 100%)` wide, 16px from the top, 999px radius, 66px tall. A flat translucent navy fill over a 22px backdrop blur, with a hairline `rgba(150,190,255,0.16)` border.
+- **Structure:** Three-column grid — brand left, a 999px segmented capsule of links centered on the pill's true midpoint, quiet Sign in plus a 46px electric-blue pill action with a circular arrow at the right.
+- **States:** Links warm to white on a 6% fill; the link for the section in the viewport stays active on a 9% fill with an inset highlight. Scroll shrinks the pill to 56px, deepens its ground, and shrinks the action to 40px.
+- **Mobile:** Below 960px the links and Sign in leave the pill; the pill keeps the logo, a 42px action, and a circular menu control. The action drops below 460px. The menu opens as a 26px-radius floating sheet under the pill over a blurred scrim, with 50px link rows and a 2-up action footer.
 
-### Requirement and Review Evidence
-- **Character:** Nested cards make the requirement version and review evidence inspectable within the larger stack.
-- **Requirement card:** White, bordered, `8px` corners, compact padding, uppercase Jira/version metadata, and a gray code subpanel linked by a visible connector.
-- **Review rows:** White rows separated by divider-gray rules; a gray header bar labels the pull request, and the footer keeps the team’s decision visible.
+### Board Row (signature)
+- **Shape:** A 22px numbered tick on a shared vertical rail, a mono layer label, a value with a mono detail line, and a status chip.
+- **Behavior:** Rows flip in on load with a slight X-rotation; the rail carries a travelling cyan light; at 720px the chip moves beside the label and the value takes its own line.
+- **State:** Hover tints the row 7% electric blue; the active row in the workflow owns its layer hue.
 
-### Workflow Cards
-- **Character:** Numbered context steps with one circular icon, a tracked source label, a display title, concise explanation, and an underlined next action.
-- **Layout:** A sticky source card sits beside a vertical stack of four numbered steps on desktop; at mobile the source card precedes the stack in a single column.
-- **Hover / Reveal:** Hover lightens the surface. On scroll reveal, cards settle with a brief contrast transition and a small stagger.
+### MCP Server
+- **Placement:** A night section between the evidence rows and the comparison table, anchored at `#mcp`, with a seam on either side.
+- **Left:** Two short explanations of access and approvals, two transport rows (`Local stdio`, `Hosted Streamable HTTP /mcp`), a docs link, then a hairline-separated catalog strip of domains with tool counts totalling 28.
+- **Right:** A governed-call panel — workspace, actor, and scopes in the header; four tool calls with their scope and role floor; outcome flags (`ALLOWED`, `JOB QUEUED`, `APPROVAL · 300S`) in the call's hue. Below it, the stdio `mcp.json` block with a mono header.
+- **Rule:** Every claim in this section comes from the repository's MCP implementation (OAuth 2.1 + PKCE, dynamic client registration, per-call role checks, 300-second approval challenge, async job polling). The call panel stays marked `ILLUSTRATIVE`.
+- **Mobile:** Stacks to one column; transport metadata wraps under its label and outcome flags move below the tool name.
+
+### Comparison Table
+- **Style:** White surface, 14px radius, mono column headers, 1px row seams, a flat `#f4f8ff` TraceIQ column with a 2px blue top rule.
+- **Responsive:** Horizontally scrollable below 960px with the capability column pinned left and a visible dash for an absent capability.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep the page’s core palette monochrome and use the supplied logo as the color exception.
-- **Do** use visible borders and connectors to show which code, requirement, and review evidence belongs together.
-- **Do** keep navigation and calls to action pill-shaped while evidence cards stay rectangular.
-- **Do** use the bundled display face for prominent headings and the bundled sans-serif for reading text.
-- **Do** keep narrow comparison tables horizontally scrollable and retain a visible keyboard focus outline.
-- **Do** respect reduced-motion preferences by revealing the content immediately.
+- **Do** attach every colour to a row, tick, chip, or seam, one hue per layer.
+- **Do** keep the rail and the seams visible; they are how the page explains linkage.
+- **Do** use Bricolage for statements and Manrope for explanation, with mono only for data.
+- **Do** alternate night and daylight sections, and keep 96px of section breathing room on desktop.
+- **Do** keep navigation in a floating pill inset from the top edge, centered on the page, and never as a full-width bar.
+- **Do** label every illustrated panel `ILLUSTRATIVE` and keep the trace values synthetic.
+- **Do** honour `prefers-reduced-motion` by shipping the page unanimated and fully visible.
 
 ### Don't:
-- **Don't** add accent colors, gradients, or decorative imagery to the interface surfaces.
-- **Don't** detach the hero trace into a floating product mockup or turn the page into a row of interchangeable feature tiles.
-- **Don't** add shadows to ordinary evidence cards; use borders and gray planes to define them.
-- **Don't** use movement to gate access to content; reveal motion is progressive enhancement.
+- **Don't** use gradients of any kind — text, buttons, section washes, hairlines, or blurred colour blobs. Glass panels as decoration are also out.
+- **Don't** float badges or tags over the hero artwork; the board is the only hero object.
+- **Don't** nest a card inside a card, or turn a section into a row of equal icon tiles.
+- **Don't** mix hues inside one evidence layer or tint secondary text gray on a coloured ground.
+- **Don't** invent testimonials, adoption numbers, benchmark claims, or competitor capabilities.
+- **Don't** use pills for large surfaces; pills are reserved for the status flag.
+- **Don't** re-introduce the previous monochrome HyperCard language on this surface.

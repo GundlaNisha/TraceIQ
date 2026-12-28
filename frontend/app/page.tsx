@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
-import { LandingExperience } from "@/components/landing/LandingExperience";
+import { LandingPage } from "@/components/landing/LandingPage";
 
 const siteUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://traceiqoffi.vercel.app").replace(/\/+$/, "");
 
@@ -65,7 +65,7 @@ export default async function RootPage() {
           __html: JSON.stringify(organizationSchema).replace(/</g, "\\u003c"),
         }}
       />
-    <LandingExperience />
+    <LandingPage />
     </>
   );
 }

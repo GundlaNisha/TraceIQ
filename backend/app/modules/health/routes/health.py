@@ -230,3 +230,13 @@ async def ai_provider_status(
     from app.ai.providers.multi_provider import ai_router
 
     return ai_router.get_status()
+
+
+@router.get("/metrics", summary="Authenticated Operator Metrics Snapshot")
+async def operator_metrics(
+    _current_user: User = Depends(get_current_user),
+) -> Any:
+    """Bounded operational metrics (HTTP, worker tasks, webhooks, rate limits, DB pool)."""
+    from app.core.metrics import metrics
+
+    return JSONResponse(content=metrics.snapshot(), headers=_NO_STORE)

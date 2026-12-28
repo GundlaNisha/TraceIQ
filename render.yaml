@@ -8,12 +8,21 @@ services:
     region: oregon
     branch: main
     buildCommand: "pip install uv && uv sync --no-dev --frozen"
-    startCommand: "uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    # Direct venv execution avoids runtime uv resolver overhead.
+    # On paid Render plans, add `preDeployCommand: ".venv/bin/python -m app.db.migrate"`
+    # and set RUN_MIGRATIONS_ON_STARTUP="false".
+    startCommand: ".venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     healthCheckPath: /api/v1/health/liveness
     autoDeploy: true
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: LOG_FORMAT
+        value: json
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: RUN_MIGRATIONS_ON_STARTUP
+        value: "true"
       - key: MCP_SERVER_ENABLED
         value: "true"
       - key: MCP_OAUTH_ISSUER

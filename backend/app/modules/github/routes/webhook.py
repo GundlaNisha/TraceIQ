@@ -9,9 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.http import read_limited_body
+from app.core.metrics import metrics
 from app.db.session import get_db
 from app.modules.repository.models.repo import Repository, SyncStatus
 from app.modules.review.models.rev_models import PRFileDiff, PRReview, PRReviewFinding
+from app.modules.webhooks.inbox import (
+    claim_webhook_delivery,
+    compute_payload_sha256,
+    mark_webhook_delivery,
+    resolve_delivery_id,
+)
 from app.workers.pr_review import run_pr_review
 from app.workers.repo_sync import sync_repository
 
@@ -74,6 +81,7 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
     signature_header = request.headers.get("X-Hub-Signature-256", "")
 
     if not verify_signature(payload_body, signature_header, secret):
+        metrics.record_webhook("github", "invalid_signature")
         logger.warning("Invalid webhook signature")
         raise HTTPException(status_code=401, detail="Invalid signature")
 
@@ -81,7 +89,29 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         payload = json.loads(payload_body)
     except ValueError as exc:
+        metrics.record_webhook("github", "invalid_json")
         raise HTTPException(status_code=400, detail="Invalid webhook JSON") from exc
+
+    payload_hash = compute_payload_sha256(payload_body)
+    delivery_id = resolve_delivery_id(
+        request.headers.get("X-GitHub-Delivery"), payload_hash
+    )
+    try:
+        claimed = await claim_webhook_delivery(
+            db,
+            provider="github",
+            delivery_id=delivery_id,
+            event_type=event,
+            payload_sha256=payload_hash,
+        )
+    except Exception:
+        # Never drop valid signed webhooks solely due to inbox table lag/outage.
+        await db.rollback()
+        claimed = True
+    if not claimed:
+        metrics.record_webhook("github", "duplicate")
+        return {"status": "ok", "action": "duplicate_delivery"}
+    metrics.record_webhook("github", "accepted")
 
     # CI live-update events: acknowledge so GitHub keeps delivering.
     if event in ("check_run", "check_suite", "workflow_run"):
@@ -96,10 +126,16 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         logger.info(
             f"CI event {event}/{action} for {repo_name}: conclusion={conclusion}"
         )
+        await mark_webhook_delivery(
+            db, provider="github", delivery_id=delivery_id, status="processed"
+        )
         return {"status": "ok", "ci_conclusion": conclusion}
 
     if event == "push":
         if payload.get("deleted"):
+            await mark_webhook_delivery(
+                db, provider="github", delivery_id=delivery_id, status="processed"
+            )
             return {"status": "ok", "action": "ignored_branch_delete"}
         repo_payload = payload.get("repository") or {}
         repo = await _find_tracked_repository(db, repo_payload)
@@ -108,11 +144,32 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                 repo_payload.get("default_branch") or repo.default_branch or "main"
             )
             if payload.get("ref") == f"refs/heads/{default_branch}":
-                if repo.sync_status != SyncStatus.syncing:
+                if repo.sync_status not in (SyncStatus.syncing, SyncStatus.pending):
                     repo.sync_status = SyncStatus.pending
                     await db.commit()
-                    sync_repository.delay(str(repo.id), str(repo.user_id))
+                    try:
+                        sync_repository.delay(str(repo.id), str(repo.user_id))
+                    except Exception as exc:
+                        repo.sync_status = SyncStatus.failed
+                        await db.commit()
+                        await mark_webhook_delivery(
+                            db,
+                            provider="github",
+                            delivery_id=delivery_id,
+                            status="failed",
+                            error_class=type(exc).__name__,
+                        )
+                        metrics.record_webhook("github", "failed")
+                        raise HTTPException(
+                            status_code=503, detail="Repository sync could not be queued"
+                        ) from exc
                     await _invalidate_repo_caches(repo)
+                    await mark_webhook_delivery(
+                        db,
+                        provider="github",
+                        delivery_id=delivery_id,
+                        status="processed",
+                    )
                     logger.info(
                         f"Triggered autonomous re-index for {repo.name} on push to {default_branch}"
                     )
@@ -121,7 +178,13 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                         "action": "repo_reindex_queued",
                         "repository_id": str(repo.id),
                     }
+                await mark_webhook_delivery(
+                    db, provider="github", delivery_id=delivery_id, status="processed"
+                )
                 return {"status": "ok", "action": "already_syncing"}
+        await mark_webhook_delivery(
+            db, provider="github", delivery_id=delivery_id, status="processed"
+        )
         return {"status": "ok"}
 
     if event == "pull_request":
@@ -208,7 +271,22 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
 
                         await db.commit()
                         await db.refresh(pr_review)
-                        run_pr_review.delay(str(pr_review.id))
+                        try:
+                            run_pr_review.delay(str(pr_review.id))
+                        except Exception as exc:
+                            pr_review.status = "failed"
+                            await db.commit()
+                            await mark_webhook_delivery(
+                                db,
+                                provider="github",
+                                delivery_id=delivery_id,
+                                status="failed",
+                                error_class=type(exc).__name__,
+                            )
+                            metrics.record_webhook("github", "failed")
+                            raise HTTPException(
+                                status_code=503, detail="PR review could not be queued"
+                            ) from exc
                         await _invalidate_repo_caches(repo)
                         logger.info(
                             f"Triggered automated AI review ({action}) for PR #{pr_number} "
@@ -223,4 +301,7 @@ async def github_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                         f"Webhook received for untracked repository: {repo_payload.get('html_url') or repo_payload.get('full_name')}"
                     )
 
+    await mark_webhook_delivery(
+        db, provider="github", delivery_id=delivery_id, status="processed"
+    )
     return {"status": "ok"}

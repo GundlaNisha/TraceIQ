@@ -63,6 +63,15 @@ async def test_push_to_default_branch_triggers_repo_reindex():
     with (
         patch.object(settings, "github_webhook_secret", "test_secret"),
         patch(
+            "app.modules.github.routes.webhook.claim_webhook_delivery",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_claim,
+        patch(
+            "app.modules.github.routes.webhook.mark_webhook_delivery",
+            new_callable=AsyncMock,
+        ),
+        patch(
             "app.modules.github.routes.webhook._find_tracked_repository",
             new_callable=AsyncMock,
             return_value=repo,
@@ -74,6 +83,7 @@ async def test_push_to_default_branch_triggers_repo_reindex():
 
     assert res["action"] == "repo_reindex_queued"
     assert repo.sync_status == SyncStatus.pending
+    mock_claim.assert_awaited_once()
     mock_sync.delay.assert_called_once_with(str(repo.id), "user_1")
     mock_db.commit.assert_awaited_once()
 
@@ -102,6 +112,15 @@ async def test_push_to_feature_branch_does_not_reindex():
 
     with (
         patch.object(settings, "github_webhook_secret", "test_secret"),
+        patch(
+            "app.modules.github.routes.webhook.claim_webhook_delivery",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+        patch(
+            "app.modules.github.routes.webhook.mark_webhook_delivery",
+            new_callable=AsyncMock,
+        ),
         patch(
             "app.modules.github.routes.webhook._find_tracked_repository",
             new_callable=AsyncMock,
@@ -158,6 +177,15 @@ async def test_pr_synchronize_reruns_existing_review():
 
     with (
         patch.object(settings, "github_webhook_secret", "test_secret"),
+        patch(
+            "app.modules.github.routes.webhook.claim_webhook_delivery",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+        patch(
+            "app.modules.github.routes.webhook.mark_webhook_delivery",
+            new_callable=AsyncMock,
+        ),
         patch(
             "app.modules.github.routes.webhook._find_tracked_repository",
             new_callable=AsyncMock,

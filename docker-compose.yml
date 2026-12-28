@@ -24,11 +24,28 @@ services:
     expose:
       - "3000"
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000 || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # -------------------------------------------------------------
+  # Migrate: One-Shot Release Migration Job (runs before backend)
+  # -------------------------------------------------------------
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: traceiq-backend:latest
+    restart: "no"
+    command: ["/app/.venv/bin/python", "-m", "app.db.migrate"]
+    env_file:
+      - ./backend/.env.production
+    environment:
+      - ENVIRONMENT=production
+    networks:
+      - traceiq-network
 
   # -------------------------------------------------------------
   # Backend: FastAPI Async API Gateway
@@ -44,6 +61,9 @@ services:
     environment:
       - PORT=8000
       - ENVIRONMENT=production
+      - LOG_FORMAT=json
+      - RUN_MIGRATIONS_ON_STARTUP=false
+      - TRUST_PROXY_HEADERS=true
       - USE_CELERY=true
       - CELERY_ALWAYS_EAGER=false
       - REDIS_URL=redis://redis:6379/0
@@ -53,6 +73,8 @@ services:
     expose:
       - "8000"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     volumes:
@@ -73,11 +95,12 @@ services:
       dockerfile: Dockerfile
     image: traceiq-celery-worker:latest
     restart: unless-stopped
-    command: ["uv", "run", "celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=info", "--concurrency=1"]
+    command: ["/app/.venv/bin/celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=info", "--concurrency=1", "-Q", "indexing,ai_reviews,sync,impact,maintenance"]
     env_file:
       - ./backend/.env.production
     environment:
       - ENVIRONMENT=production
+      - LOG_FORMAT=json
       - USE_CELERY=true
       - CELERY_ALWAYS_EAGER=false
       - REDIS_URL=redis://redis:6379/0
@@ -85,10 +108,38 @@ services:
     networks:
       - traceiq-network
     depends_on:
-      - redis
-      - backend
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     volumes:
       - snapshot_data:/app/data/snapshots
+
+  # -------------------------------------------------------------
+  # Celery Beat: Periodic Stale-Job Recovery Scheduler
+  # -------------------------------------------------------------
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: traceiq-celery-worker:latest
+    restart: unless-stopped
+    command: ["/app/.venv/bin/celery", "-A", "app.workers.celery_app.celery_app", "beat", "--loglevel=info"]
+    env_file:
+      - ./backend/.env.production
+    environment:
+      - ENVIRONMENT=production
+      - LOG_FORMAT=json
+      - USE_CELERY=true
+      - CELERY_ALWAYS_EAGER=false
+      - REDIS_URL=redis://redis:6379/0
+    networks:
+      - traceiq-network
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
   # -------------------------------------------------------------
   # Redis: Task Broker & In-Memory Cache

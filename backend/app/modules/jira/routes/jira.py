@@ -906,6 +906,36 @@ async def jira_webhook_listener(
             logger.debug(f"Jira webhook: skipping event '{event_type}' — missing issue data.")
             return {"ok": True, "status": "skipped_no_issue"}
 
+        from app.core.metrics import metrics
+        from app.modules.webhooks.inbox import (
+            claim_webhook_delivery,
+            compute_payload_sha256,
+            mark_webhook_delivery,
+            resolve_delivery_id,
+        )
+
+        payload_hash = compute_payload_sha256(body_bytes)
+        delivery_id = resolve_delivery_id(
+            request.headers.get("X-Atlassian-Webhook-Identifier")
+            or request.headers.get("X-Jira-Delivery"),
+            payload_hash,
+        )
+        try:
+            claimed = await claim_webhook_delivery(
+                db,
+                provider="jira",
+                delivery_id=delivery_id,
+                event_type=event_type,
+                payload_sha256=payload_hash,
+            )
+        except Exception:
+            await db.rollback()
+            claimed = True
+        if not claimed:
+            metrics.record_webhook("jira", "duplicate")
+            return {"ok": True, "status": "duplicate_delivery"}
+        metrics.record_webhook("jira", "accepted")
+
         logger.info(
             f"Jira webhook verified for issue {issue_data.get('key')} "
             f"(event={event_type}). Dispatching background task."
@@ -919,6 +949,9 @@ async def jira_webhook_listener(
             changelog,
             matching_integration.user_id,
             matching_integration.id,
+        )
+        await mark_webhook_delivery(
+            db, provider="jira", delivery_id=delivery_id, status="processed"
         )
 
     except Exception as exc:

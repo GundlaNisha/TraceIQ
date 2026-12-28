@@ -21,10 +21,16 @@ from svix.webhooks import Webhook
 
 from app.core.config import settings
 from app.core.http import read_limited_body
+from app.core.metrics import metrics
 from app.db.session import AsyncSessionLocal
 from app.modules.auth.services.user_sync import (
     delete_user,
     upsert_user_from_clerk_event,
+)
+from app.modules.webhooks.inbox import (
+    claim_webhook_delivery,
+    compute_payload_sha256,
+    mark_webhook_delivery,
 )
 
 router = APIRouter(prefix="/api/v1/webhooks", tags=["webhooks"])
@@ -88,13 +94,44 @@ async def clerk_webhook(request: Request) -> dict:
 
     # Use a fresh session — webhook handlers don't share the request lifecycle
     # with any FastAPI dependency, and `get_db` would be outside its context.
+    payload_hash = compute_payload_sha256(raw_body)
     async with AsyncSessionLocal() as db:
-        if event_type in ("user.created", "user.updated"):
-            await upsert_user_from_clerk_event(db, data)
-        elif event_type == "user.deleted":
-            user_id = data.get("id") or data.get("user_id")
-            if user_id:
-                await delete_user(db, user_id)
+        try:
+            claimed = await claim_webhook_delivery(
+                db,
+                provider="clerk",
+                delivery_id=svix_id,
+                event_type=str(event_type) if event_type else None,
+                payload_sha256=payload_hash,
+            )
+        except Exception:
+            await db.rollback()
+            claimed = True
+        if not claimed:
+            metrics.record_webhook("clerk", "duplicate")
+            return {"ok": True, "duplicate": True}
+        metrics.record_webhook("clerk", "accepted")
+
+        try:
+            if event_type in ("user.created", "user.updated"):
+                await upsert_user_from_clerk_event(db, data)
+            elif event_type == "user.deleted":
+                user_id = data.get("id") or data.get("user_id")
+                if user_id:
+                    await delete_user(db, user_id)
+            await mark_webhook_delivery(
+                db, provider="clerk", delivery_id=svix_id, status="processed"
+            )
+        except Exception as exc:
+            await mark_webhook_delivery(
+                db,
+                provider="clerk",
+                delivery_id=svix_id,
+                status="failed",
+                error_class=type(exc).__name__,
+            )
+            metrics.record_webhook("clerk", "failed")
+            raise
         # Any other event type — acknowledge so Clerk stops retrying, but do
         # nothing. Per Clerk docs, we must always 200 unless something is
         # genuinely wrong with the request itself.

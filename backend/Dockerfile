@@ -21,10 +21,17 @@ RUN uv sync --no-dev --frozen
 COPY alembic.ini ./
 COPY app/ ./app/
 
+# Run as non-root user with writable snapshot directory
+RUN useradd --create-home --shell /usr/sbin/nologin appuser \
+    && mkdir -p /app/data/snapshots \
+    && chown -R appuser:appuser /app
+
+USER appuser
+
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -f http://127.0.0.1:${PORT:-8000}/api/v1/health/liveness || exit 1
 
-# Start FastAPI server on configured $PORT (defaults to 8000)
-CMD ["sh", "-c", "uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-2}"]
+# Invoke the pre-built virtualenv directly to avoid runtime uv resolver overhead
+CMD ["sh", "-c", "exec /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-2}"]

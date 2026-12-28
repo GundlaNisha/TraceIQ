@@ -1,16 +1,24 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from alembic.config import Config
-from alembic import command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.metrics import metrics
+from app.core.observability import (
+    bind_context,
+    configure_logging,
+    init_optional_telemetry,
+    validate_or_mint_request_id,
+)
+from app.core.rate_limit import check_rate_limit
+from app.db.migrate import run_migrations_with_retry
 from app.core.request_limits import (
     MAX_PROJECT_DOCUMENT_REQUEST_BYTES,
     ProjectDocumentUploadLimitMiddleware,
@@ -41,15 +49,14 @@ from app.modules.project.routes import router as project_router
 
 logger = logging.getLogger(__name__)
 
+configure_logging()
 settings.validate_api_production_config()
 mcp_server = create_mcp_server() if settings.mcp_server_enabled else None
 
 
 def _run_migrations(*, required: bool = False) -> None:
     try:
-        alembic_cfg = Config("alembic.ini")
-        command.upgrade(alembic_cfg, "head")
-        logger.info("Alembic database migrations applied successfully.")
+        run_migrations_with_retry(max_attempts=3 if required else 1)
     except Exception as e:
         logger.warning("Alembic auto-migration failed (%s).", type(e).__name__)
         if required:
@@ -61,7 +68,8 @@ from app.core.cache import cache
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if settings.database_url:
+    init_optional_telemetry()
+    if settings.database_url and settings.should_run_migrations_on_startup:
         if mcp_server is not None or is_production:
             # Production services must not accept traffic against an outdated schema.
             # The migration runner uses a PostgreSQL advisory lock across replicas.
@@ -112,7 +120,8 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Accept", "Authorization", "Content-Type", "X-Workspace-Id"],
+    allow_headers=["Accept", "Authorization", "Content-Type", "X-Workspace-Id", "X-Request-ID"],
+    expose_headers=["X-Request-ID", "X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After"],
 )
 app.add_middleware(
     ProjectDocumentUploadLimitMiddleware,
@@ -121,9 +130,54 @@ app.add_middleware(
 )
 
 
+def _cors_headers_for(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") in cors_origins:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Accept, Authorization, Content-Type, X-Workspace-Id, X-Request-ID",
+            "Access-Control-Expose-Headers": "X-Request-ID, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After",
+        }
+    return {}
+
+
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
+    from app.core.observability import sanitize_identifier
+
+    request_id = validate_or_mint_request_id(request.headers.get("X-Request-ID"))
+    safe_ws_id = sanitize_identifier(request.headers.get("X-Workspace-Id"))
+    started = time.perf_counter()
+
+    with bind_context(request_id=request_id, workspace_id=safe_ws_id):
+        rl = await check_rate_limit(request)
+        if rl is not None and not rl["allowed"]:
+            headers = {
+                "Retry-After": str(rl["retry_after"]),
+                "X-RateLimit-Limit": str(rl["limit"]),
+                "X-RateLimit-Remaining": "0",
+                **_cors_headers_for(request),
+            }
+            response = JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={"detail": "Rate limit exceeded. Please retry shortly."},
+                headers=headers,
+            )
+        else:
+            response = await call_next(request)
+            if rl is not None:
+                response.headers.setdefault("X-RateLimit-Limit", str(rl["limit"]))
+                response.headers.setdefault(
+                    "X-RateLimit-Remaining", str(rl["remaining"])
+                )
+
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        metrics.record_http(
+            request.method, request.url.path, response.status_code, duration_ms
+        )
+
+    response.headers["X-Request-ID"] = request_id
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -150,16 +204,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         request.url.path,
         type(exc).__name__,
     )
-    origin = request.headers.get("origin")
-    headers: dict[str, str] = {}
-    if origin and (origin.rstrip("/") in cors_origins):
-        headers["Access-Control-Allow-Origin"] = origin
-        headers["Access-Control-Allow-Methods"] = (
-            "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-        )
-        headers["Access-Control-Allow-Headers"] = (
-            "Accept, Authorization, Content-Type, X-Workspace-Id"
-        )
+    headers = _cors_headers_for(request)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal server error"},

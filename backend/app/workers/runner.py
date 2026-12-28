@@ -33,9 +33,23 @@ def run_async(
         loop = None
 
     if loop and loop.is_running():
-        task = loop.create_task(coro)
+        task_name = getattr(coro_or_fn, "__name__", type(coro).__name__)
+        task = loop.create_task(coro, name=f"traceiq:{task_name}")
         _background_tasks.add(task)
-        task.add_done_callback(_background_tasks.discard)
+
+        def _on_done(done_task: asyncio.Task[Any]) -> None:
+            _background_tasks.discard(done_task)
+            if done_task.cancelled():
+                return
+            exc = done_task.exception()
+            if exc is not None:
+                logger.error(
+                    "Background eager task %s failed (%s).",
+                    done_task.get_name(),
+                    type(exc).__name__,
+                )
+
+        task.add_done_callback(_on_done)
         return task
     else:
         return asyncio.run(coro)

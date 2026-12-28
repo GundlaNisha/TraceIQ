@@ -90,26 +90,91 @@ MAX_INDEX_FILES = 10_000
 MAX_INDEX_FILE_BYTES = 2 * 1024 * 1024
 
 
-@celery_app.task(name="app.workers.repo_index.index_repository")
-def index_repository(repository_id: str, snapshot_id: str):
+from app.core.config import settings
+from app.workers.dlq import TRANSIENT_WORKER_EXCEPTIONS
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.repo_index.index_repository",
+    autoretry_for=TRANSIENT_WORKER_EXCEPTIONS,
+    retry_backoff=True,
+    retry_backoff_max=120,
+    retry_jitter=True,
+    max_retries=settings.celery_task_max_retries,
+)
+def index_repository(self, repository_id: str, snapshot_id: str):
     """Celery background worker entrypoint"""
-    run_async(_async_index_repository, repository_id, snapshot_id)
+    is_final_attempt = (self.request.retries or 0) >= (self.max_retries or 0)
+    run_async(
+        _async_index_repository,
+        repository_id,
+        snapshot_id,
+        is_final_attempt=is_final_attempt,
+    )
 
 
-async def _async_index_repository(repository_id: str, snapshot_id: str):
+async def _async_index_repository(
+    repository_id: str, snapshot_id: str, *, is_final_attempt: bool = True
+):
     start_time = time.perf_counter()
     async with get_worker_session() as session:
         repo_uuid = uuid.UUID(repository_id)
         snap_uuid = uuid.UUID(snapshot_id)
 
         # Serialize repository indexing across workers. A session-level lock
-        # survives transaction commits and is released when this worker session
-        # closes, including on exceptions.
+        # survives transaction commits and is released in the finally block
+        # (and also when the NullPool worker session closes).
         advisory_lock_key = repo_uuid.int & ((1 << 63) - 1)
         await session.execute(
             text("SELECT pg_advisory_lock(:lock_key)"),
             {"lock_key": advisory_lock_key},
         )
+        try:
+            await _index_repository_locked(
+                session, repository_id, snapshot_id, repo_uuid, snap_uuid, start_time
+            )
+        except Exception as exc:
+            should_retry = (
+                not settings.is_celery_eager
+                and not is_final_attempt
+                and isinstance(exc, TRANSIENT_WORKER_EXCEPTIONS)
+            )
+            await session.rollback()
+            if not should_retry:
+                try:
+                    await session.execute(
+                        update(Repository)
+                        .where(Repository.id == repo_uuid)
+                        .values(sync_status="failed")
+                    )
+                    await session.commit()
+                except Exception as inner_exc:
+                    logger.error(
+                        "Failed to mark repository %s sync_status=failed (%s).",
+                        repository_id,
+                        type(inner_exc).__name__,
+                    )
+            raise
+        finally:
+            try:
+                await session.execute(
+                    text("SELECT pg_advisory_unlock(:lock_key)"),
+                    {"lock_key": advisory_lock_key},
+                )
+            except Exception:
+                pass
+
+
+async def _index_repository_locked(
+    session,
+    repository_id: str,
+    snapshot_id: str,
+    repo_uuid: uuid.UUID,
+    snap_uuid: uuid.UUID,
+    start_time: float,
+):
+    if True:  # noqa: SIM102 — preserves original inner block indentation cleanly
 
         # 1. Fetch snapshot tarball info
         result = await session.execute(

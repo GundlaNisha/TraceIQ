@@ -18,7 +18,9 @@ from app.modules.repository.models.repo import (
     RepositorySnapshot,
     SyncStatus,
 )
+from app.core.config import settings
 from app.workers.celery_app import celery_app
+from app.workers.dlq import TRANSIENT_WORKER_EXCEPTIONS
 from app.workers.runner import run_async
 
 logger = get_task_logger(__name__)
@@ -156,12 +158,14 @@ async def _process_sync(repository_id: str):
         if os.path.exists(git_dir):
             shutil.rmtree(git_dir)
 
-        # Create tarball
-        tar_path = os.path.join(tempfile.gettempdir(), f"{repository_id}.tar.gz")
-        with tarfile.open(tar_path, "w:gz") as tar:
-            tar.add(temp_dir, arcname=os.path.basename(temp_dir))
-
+        # Create unique temp tarball to prevent collisions across concurrent syncs
+        fd, tar_path = tempfile.mkstemp(
+            prefix=f"traceiq-{repository_id}-", suffix=".tar.gz"
+        )
+        os.close(fd)
         try:
+            with tarfile.open(tar_path, "w:gz") as tar:
+                tar.add(temp_dir, arcname=os.path.basename(temp_dir))
             storage_key = f"repositories/{repository_id}/{commit_sha}.tar.gz"
             await upload_tarball(tar_path, storage_key)
             snap_id = await _create_snapshot(repository_id, storage_key, commit_sha)
@@ -174,14 +178,39 @@ async def _process_sync(repository_id: str):
                 os.remove(tar_path)
 
 
-async def _safe_process_sync(repository_id: str) -> None:
+async def _safe_process_sync(
+    repository_id: str, *, is_final_attempt: bool = True
+) -> None:
     try:
         await _process_sync(repository_id)
+    except TRANSIENT_WORKER_EXCEPTIONS as e:
+        if not settings.is_celery_eager and not is_final_attempt:
+            logger.warning(
+                "Transient sync error for repo %s (%s); will retry.",
+                repository_id,
+                type(e).__name__,
+            )
+            raise
+        logger.error("Sync failed for repo %s: %s", repository_id, type(e).__name__)
+        await _update_status(repository_id, SyncStatus.failed)
+        if not settings.is_celery_eager:
+            raise
     except Exception as e:
         logger.error("Sync failed for repo %s: %s", repository_id, type(e).__name__)
         await _update_status(repository_id, SyncStatus.failed)
+        if not settings.is_celery_eager:
+            raise
 
 
-@celery_app.task
-def sync_repository(repository_id: str, user_id: str) -> None:
-    run_async(_safe_process_sync, repository_id)
+@celery_app.task(
+    bind=True,
+    name="app.workers.repo_sync.sync_repository",
+    autoretry_for=TRANSIENT_WORKER_EXCEPTIONS,
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_jitter=True,
+    max_retries=settings.celery_task_max_retries,
+)
+def sync_repository(self, repository_id: str, user_id: str) -> None:
+    is_final_attempt = (self.request.retries or 0) >= (self.max_retries or 0)
+    run_async(_safe_process_sync, repository_id, is_final_attempt=is_final_attempt)

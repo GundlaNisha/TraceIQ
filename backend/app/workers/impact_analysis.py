@@ -2,7 +2,6 @@ import logging
 from dataclasses import replace
 
 from sqlalchemy import or_, select
-from sqlalchemy.exc import OperationalError
 
 from app.ai.router.dispatcher import dispatch_impact_analysis
 from app.db.session import get_worker_session
@@ -18,13 +17,15 @@ from app.modules.project.document_context import load_project_document_context
 from app.modules.requirement.models.req import Requirement
 from app.modules.retrieval.services.semantic import hybrid_code_search
 from app.modules.usage.services.recorder import UsageContext
+from app.core.config import settings
 from app.workers.celery_app import celery_app
+from app.workers.dlq import TRANSIENT_WORKER_EXCEPTIONS
 from app.workers.runner import run_async
 
 logger = logging.getLogger(__name__)
 
 
-async def _run_impact_analysis_async(job_id: str):
+async def _run_impact_analysis_async(job_id: str, *, is_final_attempt: bool = True):
     async with get_worker_session() as db:
         try:
             # 1. Fetch AnalysisJob
@@ -168,9 +169,21 @@ async def _run_impact_analysis_async(job_id: str):
                 f"⚡ Graph-Augmented Impact analysis {job_id} completed successfully."
             )
 
-        except Exception:
-            logger.exception(f"Impact analysis {job_id} failed")
+        except Exception as exc:
+            should_retry = (
+                not settings.is_celery_eager
+                and not is_final_attempt
+                and isinstance(exc, TRANSIENT_WORKER_EXCEPTIONS)
+            )
             await db.rollback()
+            if should_retry:
+                logger.warning(
+                    "Transient impact analysis error for %s (%s); will retry.",
+                    job_id,
+                    type(exc).__name__,
+                )
+                raise
+            logger.exception(f"Impact analysis {job_id} failed")
             try:
                 stmt = select(AnalysisJob).where(AnalysisJob.id == job_id)
                 result = await db.execute(stmt)
@@ -186,11 +199,14 @@ async def _run_impact_analysis_async(job_id: str):
 
 
 @celery_app.task(
-    autoretry_for=(OperationalError,),
+    bind=True,
+    name="app.workers.impact_analysis.run_impact_analysis",
+    autoretry_for=TRANSIENT_WORKER_EXCEPTIONS,
     retry_backoff=True,
     retry_backoff_max=60,
     retry_jitter=True,
-    max_retries=3,
+    max_retries=settings.celery_task_max_retries,
 )
-def run_impact_analysis(job_id: str) -> None:
-    run_async(_run_impact_analysis_async, job_id)
+def run_impact_analysis(self, job_id: str) -> None:
+    is_final_attempt = (self.request.retries or 0) >= (self.max_retries or 0)
+    run_async(_run_impact_analysis_async, job_id, is_final_attempt=is_final_attempt)

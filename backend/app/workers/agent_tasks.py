@@ -277,7 +277,17 @@ async def _run_full_review_suite_async(
             raise
 
 
-@celery_app.task
+from app.workers.dlq import TRANSIENT_WORKER_EXCEPTIONS
+
+
+@celery_app.task(
+    name="app.workers.agent_tasks.task_run_deep_code_exploration",
+    autoretry_for=TRANSIENT_WORKER_EXCEPTIONS,
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_jitter=True,
+    max_retries=2,
+)
 def task_run_deep_code_exploration(
     session_id: str,
     workspace_id: str,
@@ -295,7 +305,14 @@ def task_run_deep_code_exploration(
     )
 
 
-@celery_app.task
+@celery_app.task(
+    name="app.workers.agent_tasks.task_run_full_review_suite",
+    autoretry_for=TRANSIENT_WORKER_EXCEPTIONS,
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_jitter=True,
+    max_retries=2,
+)
 def task_run_full_review_suite(
     session_id: str,
     workspace_id: str,

@@ -16,11 +16,22 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Environment
+    # Environment & Observability
     environment: str = _env
+    log_level: str = "INFO"
+    log_format: str = ""  # "json" | "text" (defaults to json in production)
+    sentry_dsn: str = ""
+    otel_exporter_otlp_endpoint: str = ""
 
     # Database
     database_url: str = ""
+    run_migrations_on_startup: bool | None = None
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=50)
+    db_pool_timeout: int = Field(default=30, ge=1, le=120)
+    db_pool_recycle: int = Field(default=300, ge=30, le=3600)
+    db_statement_timeout_ms: int = Field(default=30_000, ge=0, le=600_000)
+    db_worker_statement_timeout_ms: int = Field(default=120_000, ge=0, le=900_000)
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
@@ -115,10 +126,15 @@ class Settings(BaseSettings):
     mcp_resource_url: str = ""
     mcp_access_token_ttl_seconds: int = 900
 
-    # Deployment
+    # Deployment & Edge Controls
     frontend_url: str = ""
     # Comma-separated list or JSON array of allowed CORS origins
     allowed_origins: str | list[str] = []
+    rate_limit_enabled: bool = True
+    rate_limit_api_per_minute: int = Field(default=120, ge=10, le=10000)
+    rate_limit_ai_per_minute: int = Field(default=30, ge=5, le=2000)
+    rate_limit_webhook_per_minute: int = Field(default=180, ge=10, le=10000)
+    trust_proxy_headers: bool = False
 
     # Snapshot storage — path where repo tarballs are written by repo_sync
     snapshot_dir: str = "data/snapshots"
@@ -129,6 +145,18 @@ class Settings(BaseSettings):
     celery_always_eager: bool | None = None
     celery_task_soft_time_limit: int = 600  # 10 min warning
     celery_task_time_limit: int = 900  # 15 min hard kill
+    celery_task_max_retries: int = 3
+    celery_stale_reap_interval_seconds: int = 300  # 5 min
+    stale_analysis_job_minutes: int = 25
+    stale_pr_review_minutes: int = 25
+    stale_sync_minutes: int = 30
+
+    @property
+    def should_run_migrations_on_startup(self) -> bool:
+        """Whether FastAPI lifespan runs Alembic upgrade head automatically."""
+        if self.run_migrations_on_startup is not None:
+            return self.run_migrations_on_startup
+        return True
 
     @property
     def is_celery_eager(self) -> bool:

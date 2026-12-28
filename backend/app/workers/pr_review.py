@@ -289,7 +289,9 @@ def _format_code_suggestions_for_github(
     )
 
 
-async def _process_pr_review(pr_review_id: str) -> None:
+async def _process_pr_review(
+    pr_review_id: str, *, is_final_attempt: bool = True
+) -> None:
     """Core review task logic with parallel file batching."""
     async with get_worker_session() as session:
         # 1. Fetch PRReview record
@@ -651,9 +653,24 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 f"⚡ PRReview {pr_review_id} completed successfully ({len(saved_findings)} findings)."
             )
 
-        except Exception:
-            logger.exception(f"PRReview {pr_review_id} failed")
+        except Exception as exc:
+            from app.core.config import settings
+            from app.workers.dlq import TRANSIENT_WORKER_EXCEPTIONS
+
+            should_retry = (
+                not settings.is_celery_eager
+                and not is_final_attempt
+                and isinstance(exc, TRANSIENT_WORKER_EXCEPTIONS)
+            )
             await session.rollback()
+            if should_retry:
+                logger.warning(
+                    "Transient PRReview error for %s (%s); will retry.",
+                    pr_review_id,
+                    type(exc).__name__,
+                )
+                raise
+            logger.exception(f"PRReview {pr_review_id} failed")
             try:
                 fail_result = await session.execute(
                     select(PRReview).where(PRReview.id == pr_review_id)
@@ -666,12 +683,27 @@ async def _process_pr_review(pr_review_id: str) -> None:
                 logger.error(
                     f"Could not update PRReview {pr_review_id} status to failed: {inner_exc!s}"
                 )
+            if not settings.is_celery_eager:
+                raise
 
 
-@celery_app.task(name="app.workers.pr_review.process_pr_review")
-def process_pr_review(pr_review_id: str) -> None:
+from app.core.config import settings as _settings
+from app.workers.dlq import TRANSIENT_WORKER_EXCEPTIONS as _TRANSIENT_WORKER_EXCEPTIONS
+
+
+@celery_app.task(
+    bind=True,
+    name="app.workers.pr_review.process_pr_review",
+    autoretry_for=_TRANSIENT_WORKER_EXCEPTIONS,
+    retry_backoff=True,
+    retry_backoff_max=120,
+    retry_jitter=True,
+    max_retries=_settings.celery_task_max_retries,
+)
+def process_pr_review(self, pr_review_id: str) -> None:
     """Synchronous Celery entry point."""
-    run_async(_process_pr_review, pr_review_id)
+    is_final_attempt = (self.request.retries or 0) >= (self.max_retries or 0)
+    run_async(_process_pr_review, pr_review_id, is_final_attempt=is_final_attempt)
 
 
 # Alias for backwards compatibility

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
@@ -58,7 +59,7 @@ def _sign_payload(body: bytes, msg_id: str = "msg_test_123") -> dict[str, str]:
 
 async def _post_event(client: AsyncClient, event_type: str, data: dict) -> any:
     body = json.dumps({"type": event_type, "data": data}).encode()
-    headers = _sign_payload(body)
+    headers = _sign_payload(body, msg_id=f"msg_test_{uuid4().hex}")
     return await client.post(
         "/api/v1/webhooks/clerk",
         content=body,

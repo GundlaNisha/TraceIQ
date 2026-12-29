@@ -35,7 +35,6 @@ def _configure_issuer(monkeypatch) -> None:
     monkeypatch.setattr(settings, "mcp_oauth_signing_key_id", "pg-test-key")
 
 
-@pytest.mark.anyio
 async def test_postgres_oauth_store_persists_across_provider_restart(monkeypatch, db_session) -> None:
     _configure_issuer(monkeypatch)
     workspace_id = str(uuid4())
@@ -105,7 +104,6 @@ async def test_postgres_oauth_store_persists_across_provider_restart(monkeypatch
     assert removed["refresh_grants"] >= 2
 
 
-@pytest.mark.anyio
 async def test_postgres_oauth_store_concurrent_code_exchange_allows_single_winner(
     monkeypatch, db_session
 ) -> None:
